@@ -100,14 +100,14 @@
 
 ## Phase 5: FastAPI Backend & Live Shock API
 
-- [ ] **Task 5.1: FastAPI application, research/shock/portfolio/simulation routes & static mount**
+- [x] **Task 5.1: FastAPI application, research/shock/portfolio/simulation routes & static mount**
   - **Description:** Build `src/veritas/api/app.py` with endpoints: `GET /api/health`, `GET /api/watchlist`, `GET /api/instruments/search`, `POST /api/research/run`, `POST /api/research/shock` (presets: `rate_hike`, `fake_fraud_rumour`, `prompt_injection`, plus custom judge shock), `POST /api/portfolio/rebalance`, and `POST /api/simulation/run`; serve built `frontend/dist` when present.
   - **Acceptance:** All routes validate requests/responses via Pydantic, sanitize shock inputs, store recent baseline runs for instant diffing, and handle missing keys gracefully.
   - **Files:** `src/veritas/api/app.py`, `src/veritas/api/service.py`, `tests/test_api.py`
   - **Verify:** `uv run pytest tests/test_api.py`
 
 ### Checkpoint: Phase 5
-- [ ] Full backend test suite (`uv run pytest`) passes and `uvicorn veritas.api.app:app` serves API health & OpenAPI docs cleanly.
+- [x] Full backend test suite (`uv run pytest`) passes and `uvicorn veritas.api.app:app` serves API health & OpenAPI docs cleanly.
 
 ---
 
