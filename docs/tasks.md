@@ -56,26 +56,26 @@
 
 ## Phase 3: 4-Agent Adversarial Debate Pipeline & Citation Verifier
 
-- [ ] **Task 3.1: Groq OpenAI-compatible LLM client, token/cost tracker & offline test fake**
+- [x] **Task 3.1: Groq OpenAI-compatible LLM client, token/cost tracker & offline test fake**
   - **Description:** Implement `LLMClient` protocol + `GroqLLMClient` (`https://api.groq.com/openai/v1`, `GROQ_API_KEY`, configurable analyst/chair models, JSON-mode structured parsing with 1 schema-repair retry, latency & estimated cost tracking) + `FakeLLMClient` for deterministic offline testing.
   - **Acceptance:** Works cleanly with `FakeLLMClient` offline and handles Groq `429`/timeout errors gracefully without leaking secrets.
   - **Files:** `src/veritas/agents/llm.py`, `tests/test_llm.py`
   - **Verify:** `uv run pytest tests/test_llm.py`
 
-- [ ] **Task 3.2: System prompts & orchestration for The Catalyst, The Forensic, The Red-Teamer, and The Chair (CIO)**
+- [x] **Task 3.2: System prompts & orchestration for The Catalyst, The Forensic, The Red-Teamer, and The Chair (CIO)**
   - **Description:** Encode the 4 exact user-specified personalities with strict isolated untrusted-data blocks and mandatory `chunk_id`/quant citations; wire sequential debate flow so `The Red-Teamer` emits explicit `SURVIVED` / `STRUCK FROM RECORD` rulings and `The Chair (CIO)` only receives surviving arguments + `QuantSnapshot` + mandatory educational/risk disclosures.
   - **Acceptance:** Output contains all 4 structured role briefs, plain-English retail narrative, directional forecast + probability + horizon, invalidation triggers, and educational/no-promised-returns disclosures.
   - **Files:** `src/veritas/agents/prompts.py`, `src/veritas/agents/debate.py`, `tests/test_agents.py`
   - **Verify:** `uv run pytest tests/test_agents.py`
 
-- [ ] **Task 3.3: Programmatic zero-hallucination citation & record-strike verifier**
+- [x] **Task 3.3: Programmatic zero-hallucination citation & record-strike verifier**
   - **Description:** Build post-debate deterministic verifier checking that (a) every qualitative `chunk_id` cited by any agent exists in the active `as_of`-filtered `EvidenceChunk` set, (b) `The Chair` never relies on a `STRUCK FROM RECORD` claim or uncorroborated `prompt_injection_suspected` chunk, and (c) computes `citation_accuracy_pct` and strips/flags invalid claims.
   - **Acceptance:** Fabricated, future (`> as_of`), or struck citations are deterministically detected and flagged.
   - **Files:** `src/veritas/agents/verifier.py`, `tests/test_verifier.py`
   - **Verify:** `uv run pytest tests/test_verifier.py`
 
 ### Checkpoint: Phase 3
-- [ ] Full debate + verification pipeline runs end-to-end offline via `FakeLLMClient` (`uv run pytest tests/test_agents.py tests/test_verifier.py`).
+- [x] Full debate + verification pipeline runs end-to-end offline via `FakeLLMClient` (`uv run pytest tests/test_agents.py tests/test_verifier.py`).
 
 ---
 
