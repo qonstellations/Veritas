@@ -5,6 +5,8 @@ import { TooltipTerm } from './TooltipTerm'
 
 interface InspectorDrawerProps {
   run: ResearchRunResult | null
+  initialTab?: DrawerTab
+  initialChunkId?: string | null
   onClose: () => void
 }
 
@@ -16,9 +18,20 @@ function formatSignedPct(val: number | null): string {
   return `${sign}${val.toFixed(2)}%`
 }
 
-export function InspectorDrawer({ run, onClose }: InspectorDrawerProps) {
-  const [tab, setTab] = useState<DrawerTab>('verdict')
-  const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>(null)
+export function InspectorDrawer({
+  run,
+  initialTab = 'verdict',
+  initialChunkId = null,
+  onClose,
+}: InspectorDrawerProps) {
+  const [tab, setTab] = useState<DrawerTab>(initialTab)
+  const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>(initialChunkId)
+
+  useEffect(() => {
+    if (!run) return
+    setTab(initialTab)
+    setHighlightedChunkId(initialChunkId)
+  }, [run, initialTab, initialChunkId])
 
   useEffect(() => {
     if (!run) return

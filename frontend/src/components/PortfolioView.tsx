@@ -68,6 +68,18 @@ export function PortfolioView({
   const [startDate, setStartDate] = useState('2026-09-15')
   const [endDate, setEndDate] = useState('2026-12-08')
   const [stepDays, setStepDays] = useState(7)
+  const [selectedTickers, setSelectedTickers] = useState<string[]>(() =>
+    watchlist.slice(0, 5).map((w) => w.ticker),
+  )
+
+  const toggleTicker = (ticker: string) => {
+    setSelectedTickers((prev) =>
+      prev.includes(ticker) ? prev.filter((t) => t !== ticker) : [...prev, ticker],
+    )
+  }
+
+  const effectiveSelection =
+    selectedTickers.length > 0 ? selectedTickers : watchlist.slice(0, 5).map((w) => w.ticker)
 
   const maxPositionPct = allocation
     ? Math.max(0, ...allocation.positions.map((p) => p.weight * 100))
@@ -81,90 +93,118 @@ export function PortfolioView({
   }
   const maxSectorPct = sectorTotals.size > 0 ? Math.max(...sectorTotals.values()) : 0
   const simDrawdownPct = simulation?.max_drawdown_pct ?? 0
+  const cashReserveInr = allocation?.cash_inr ?? 1_000_000
 
   return (
     <div className="space-y-6">
-      {/* Simulation Runner */}
-      <section className="surface-card p-5">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-base font-medium text-[var(--text-primary)]">
-              Point-in-Time Historical Replay
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              Steps through [start_date, end_date] using strict &lt;= as_of candles and filings.
-            </p>
+      {/* Plain-English Orientation Banner */}
+      <section className="subtle-card p-4">
+        <div className="text-xs font-medium text-[var(--text-primary)]">
+          What this workspace does
+        </div>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+          <strong>Part A (Paper Portfolio Builder):</strong> Runs the 4-analyst committee across
+          multiple stocks and splits virtual ₹10,00,000 using strict Python risk rules (20% max in
+          one stock, 35% max per sector, and automatic NO_TRADE cash protection).{' '}
+          <strong>Part B (Historical Backtest):</strong> Replays past weeks using only old data (&lt;=
+          as_of) to test whether a stock paper sleeve beat holding Nifty 50.
+        </p>
+      </section>
+
+      {/* Summary KPI Row (Contextualized Here!) */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="surface-card p-4">
+          <div className="text-xs text-[var(--text-muted)]">Backtest Return ({simTicker})</div>
+          <div
+            className={`mt-1.5 font-mono-num text-2xl ${
+              (simulation?.portfolio_return_pct ?? 0) >= 0
+                ? 'text-[var(--state-pos)]'
+                : 'text-[var(--state-neg)]'
+            }`}
+          >
+            {simulation
+              ? `${simulation.portfolio_return_pct >= 0 ? '+' : ''}${simulation.portfolio_return_pct.toFixed(2)}%`
+              : '—'}
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              aria-label="Simulation ticker"
-              value={simTicker}
-              onChange={(e) => setSimTicker(e.target.value)}
-              className="chip bg-[var(--bg-surface)] px-3 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
-            >
-              {watchlist.map((inst) => (
-                <option key={inst.ticker} value={inst.ticker}>
-                  {inst.ticker}
-                </option>
-              ))}
-            </select>
-            <input
-              type="date"
-              aria-label="Simulation start date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+        </div>
+
+        <div className="surface-card p-4">
+          <div className="text-xs text-[var(--text-muted)]">
+            <TooltipTerm
+              label="Edge vs. Nifty 50"
+              explanation="Paper strategy return minus Nifty 50 index return over the exact same dates."
             />
-            <span className="text-xs text-[var(--text-muted)]">to</span>
-            <input
-              type="date"
-              aria-label="Simulation end date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
-            />
-            <select
-              aria-label="Step interval"
-              value={stepDays}
-              onChange={(e) => setStepDays(Number(e.target.value))}
-              className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
-            >
-              <option value={7}>Weekly (7d)</option>
-              <option value={14}>Biweekly (14d)</option>
-            </select>
-            <button
-              type="button"
-              disabled={loadingSim}
-              onClick={() => onRunSimulation(simTicker, startDate, endDate, stepDays)}
-              className="btn-ink px-4 py-1.5 text-xs disabled:opacity-50"
-            >
-              {loadingSim ? 'Running…' : 'Run Simulation'}
-            </button>
+          </div>
+          <div
+            className={`mt-1.5 font-mono-num text-2xl ${
+              (simulation?.excess_return_pct ?? 0) >= 0
+                ? 'text-[var(--state-pos)]'
+                : 'text-[var(--state-neg)]'
+            }`}
+          >
+            {simulation
+              ? `${simulation.excess_return_pct >= 0 ? '+' : ''}${simulation.excess_return_pct.toFixed(2)}%`
+              : '—'}
+          </div>
+        </div>
+
+        <div className="surface-card p-4">
+          <div className="text-xs text-[var(--text-muted)]">Paper Cash Reserve</div>
+          <div className="mt-1.5 font-mono-num text-2xl text-[var(--text-primary)]">
+            ₹{cashReserveInr.toLocaleString('en-IN')}
+          </div>
+        </div>
+
+        <div className="surface-card p-4">
+          <div className="text-xs text-[var(--text-muted)]">Max Historical Drop</div>
+          <div className="mt-1.5 font-mono-num text-2xl text-[var(--text-primary)]">
+            {simulation ? `${simulation.max_drawdown_pct.toFixed(2)}%` : '—'}
           </div>
         </div>
       </section>
 
-      {simulation && <EquityCurveChart points={simulation.points} ticker={simulation.ticker} />}
-
-      {/* Paper Portfolio & Risk Meters */}
+      {/* Part A: Multi-Stock Paper Portfolio Builder */}
       <section className="surface-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 hairline-b pb-4">
           <div>
             <h2 className="text-base font-medium text-[var(--text-primary)]">
-              Paper Portfolio & Risk Guardrails
+              Part A · Build a Safe ₹10,00,000 Paper Portfolio
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              Virtual ₹10,00,000 capital · Deterministic Python sizing · NO_TRADE-capable
+              Select stocks below, then rebalance with Python risk caps and stress scenarios.
             </p>
           </div>
           <button
             type="button"
-            disabled={loadingRebalance}
-            onClick={() => onRebalance(watchlist.slice(0, 5).map((w) => w.ticker))}
-            className="btn-ink px-4 py-1.5 text-xs disabled:opacity-50"
+            disabled={loadingRebalance || effectiveSelection.length === 0}
+            onClick={() => onRebalance(effectiveSelection)}
+            className="btn-cta px-4 py-1.5 text-xs disabled:opacity-50"
           >
-            {loadingRebalance ? 'Rebalancing…' : 'Rebalance Top 5 Watchlist'}
+            {loadingRebalance
+              ? 'Running Committee Across Stocks…'
+              : `Build Paper Portfolio (${effectiveSelection.length})`}
           </button>
+        </div>
+
+        {/* Multi-stock pill selector */}
+        <div className="mt-4 flex flex-wrap gap-1.5">
+          {watchlist.map((inst) => {
+            const active = selectedTickers.includes(inst.ticker)
+            return (
+              <button
+                key={inst.ticker}
+                type="button"
+                onClick={() => toggleTicker(inst.ticker)}
+                className={`chip px-2.5 py-1 font-mono-num text-xs transition-colors ${
+                  active
+                    ? 'bg-[var(--ink-btn-bg)] text-[var(--ink-btn-text)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {inst.ticker}
+              </button>
+            )
+          })}
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -283,6 +323,69 @@ export function PortfolioView({
           </>
         )}
       </section>
+
+      {/* Part B: Historical Time-Travel Test vs Nifty 50 */}
+      <section className="surface-card p-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-base font-medium text-[var(--text-primary)]">
+              Part B · Historical Time-Travel Backtest vs. Nifty 50
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              Steps week by week from Start Date to End Date using strictly &lt;= as_of data to
+              check whether bounded positioning outperformed just holding the index.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              aria-label="Simulation ticker"
+              value={simTicker}
+              onChange={(e) => setSimTicker(e.target.value)}
+              className="chip bg-[var(--bg-surface)] px-3 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+            >
+              {watchlist.map((inst) => (
+                <option key={inst.ticker} value={inst.ticker}>
+                  {inst.ticker}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              aria-label="Simulation start date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+            />
+            <span className="text-xs text-[var(--text-muted)]">to</span>
+            <input
+              type="date"
+              aria-label="Simulation end date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+            />
+            <select
+              aria-label="Step interval"
+              value={stepDays}
+              onChange={(e) => setStepDays(Number(e.target.value))}
+              className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+            >
+              <option value={7}>Weekly (7d)</option>
+              <option value={14}>Biweekly (14d)</option>
+            </select>
+            <button
+              type="button"
+              disabled={loadingSim}
+              onClick={() => onRunSimulation(simTicker, startDate, endDate, stepDays)}
+              className="btn-ink px-4 py-1.5 text-xs disabled:opacity-50"
+            >
+              {loadingSim ? 'Replaying…' : 'Run Backtest'}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {simulation && <EquityCurveChart points={simulation.points} ticker={simulation.ticker} />}
     </div>
   )
 }

@@ -9,7 +9,13 @@ export type ShockPreset = 'rate_hike' | 'fake_fraud_rumour' | 'prompt_injection'
 export interface HealthStatus {
   status: string
   upstox_configured: boolean
+  llm_configured: boolean
   groq_configured: boolean
+  llm_api_mode: string
+  llm_base_url_configured: boolean
+  llm_analyst_model: string | null
+  llm_chair_model: string | null
+  llm_missing_fields: string[]
   live_network_enabled: boolean
   watchlist_count: number
   cached_runs: number

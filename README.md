@@ -23,8 +23,10 @@ Built for the **PromptWaves** hackathon (`jsmyn.labs`), VERITAS combines determi
    - Programmatic verifier cross-checks every `[chunk_id]` against the active `as_of`-filtered store.
 4. **Deterministic Paper Portfolio & Stress Testing (`src/veritas/portfolio/`)**
    - Enforces `20%` single-stock cap, `35%` sector exposure cap, `10%` drawdown circuit breaker, `55%` conviction floor, `NO_TRADE` gates, and a 3-scenario adverse stress matrix (`Nifty 50 -10%`, `RBI +50 bps`, `Single-Position -20% Gap`).
-5. **FastAPI + React/Vite/Tailwind Research Terminal (`src/veritas/api/` + `frontend/`)**
-   - Single-service deployment serving `/api/*` and the compiled SPA (`frontend/dist`) with Warm Paper / AMOLED Dark themes, slide-over Verdict/Debate/Evidence inspector, point-in-time simulation replay, and Live Market Shock **Before → After** diff workbench.
+5. **FastAPI + React/Vite/Tailwind + GSAP Research Terminal (`src/veritas/api/` + `frontend/`)**
+   - Single-service deployment serving `/api/*` and the compiled SPA (`frontend/dist`) with Warm Paper / AMOLED Dark themes.
+   - Scroll-driven **GSAP + `@gsap/react` + `ScrollTrigger`** storytelling landing page (`/`), respecting `prefers-reduced-motion`, introducing the 4-stage pipeline in plain English.
+   - Intuitive 3-tab workspace (`/dashboard`): **Research a Stock** (inline Chair verdict, Catalyst/Forensic/Red-Teamer debate cards, clickable `[chunk_id]` sources), **Shock Tester** (Before → After manipulation/macro diff), and **Paper Portfolio & History** (multi-stock ₹10L allocator + point-in-time Nifty 50 backtest).
 
 ---
 
@@ -35,10 +37,17 @@ Built for the **PromptWaves** hackathon (`jsmyn.labs`), VERITAS combines determi
 - Node.js `>=20` & `npm`
 
 ### Environment Variables
-Copy `.env.example` to `.env` and set your keys (never commit `.env`):
+Copy `.env.example` to `.env` and configure your market data token and modular LLM endpoint (no model IDs or server URLs are hardcoded; never commit `.env`):
 ```bash
+# Optional read-only Upstox token (automatically falls back to yfinance + cached snapshots)
 UPSTOX_ACCESS_TOKEN="your-read-only-upstox-analytics-token"
-GROQ_API_KEY="your-groq-api-key"
+
+# Modular OpenAI-Compatible / Responses API Configuration (ALL required for live AI debate)
+LLM_BASE_URL="https://api.openai.com/v1"   # Or https://api.groq.com/openai/v1 or local server
+LLM_API_KEY="your-api-key"
+LLM_API_MODE="responses"                   # "responses" (OpenAI Responses API) or "chat_completions"
+LLM_ANALYST_MODEL="your-analyst-model-id"  # Used by The Catalyst, The Forensic, The Red-Teamer
+LLM_CHAIR_MODEL="your-chair-model-id"      # Used by The Chair (CIO)
 ```
 
 ### Install & Build
@@ -58,7 +67,7 @@ Open `http://127.0.0.1:8080` (Landing overview) or `http://127.0.0.1:8080/dashbo
 
 ### Test & Lint
 ```bash
-# Full offline deterministic test suite (122 tests)
+# Full offline deterministic test suite (125 tests)
 uv run pytest
 
 # Backend lint
@@ -78,10 +87,10 @@ cd frontend && npm run build
 - **Indian Financial & Macro RSS (`feedparser`):** Google News India RSS, Economic Times Markets RSS, Livemint Markets RSS, and RBI Press Releases RSS (headlines/summaries only; no external HTML scraping).
 - **Curated Local Datasets:** Verified NSE quarterly filing excerpts (`data/filings/watchlist_filings.json`), dated historical baseline news (`data/historical_news/seed_news.json`), and offline fallback snapshots (`data/snapshots/market_snapshots.json`).
 
-### LLM Provider & Models
-- **Groq API (`https://api.groq.com/openai/v1` via OpenAI-compatible SDK):**
-  - `llama-3.1-8b-instant` (`The Catalyst`, `The Forensic`, `The Red-Teamer`)
-  - `llama-3.3-70b-versatile` (`The Chair (CIO)`)
+### Modular LLM Provider & Protocol Support
+- **OpenAI Python SDK (`OpenAILLMClient`, `.env`-driven):**
+  - Supports **OpenAI Responses API (`LLM_API_MODE=responses`)** and **Chat Completions (`LLM_API_MODE=chat_completions`)** against any user-specified server URL (`LLM_BASE_URL`), key (`LLM_API_KEY` or legacy `GROQ_API_KEY`), and plan-compatible models (`LLM_ANALYST_MODEL`, `LLM_CHAIR_MODEL`). No model IDs are hardcoded.
+- **Frontend Motion Stack:** `gsap` + `@gsap/react` (`ScrollTrigger`, `gsap.matchMedia()`) for fluid 60fps scroll choreography with full `prefers-reduced-motion` support.
 
 ### AI Coding Assistants Used
 - **Antigravity (Google DeepMind)** was used as an AI coding assistant during architecture, implementation, and test verification.

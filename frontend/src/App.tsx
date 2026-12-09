@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Moon, ShieldAlert, Sun } from 'lucide-react'
+import { AlertCircle, ArrowRight, CheckCircle2, Moon, ShieldAlert, Sun } from 'lucide-react'
 import {
+  getHealth,
   getWatchlist,
   rebalancePortfolio,
   runResearch,
@@ -8,13 +9,13 @@ import {
   runSimulation,
   searchInstruments,
 } from './api/client'
-import { EquityCurveChart } from './components/EquityCurveChart'
 import { InspectorDrawer } from './components/InspectorDrawer'
 import { LandingPage } from './components/LandingPage'
 import { PortfolioView } from './components/PortfolioView'
-import { ShockModal } from './components/ShockModal'
-import { TooltipTerm } from './components/TooltipTerm'
+import { ResearchVerdictPanel } from './components/ResearchVerdictPanel'
+import { ShockModal, ShockWorkbench } from './components/ShockModal'
 import type {
+  HealthStatus,
   PaperAllocation,
   ResearchRunResult,
   ShockDiffResult,
@@ -25,7 +26,8 @@ import type {
 } from './types/veritas'
 
 type RouteView = 'landing' | 'dashboard'
-type DashboardTab = 'results' | 'portfolio'
+type DashboardTab = 'research' | 'shock' | 'portfolio'
+type DrawerTab = 'verdict' | 'debate' | 'evidence'
 
 function readInitialRoute(): RouteView {
   return window.location.pathname.startsWith('/dashboard') ? 'dashboard' : 'landing'
@@ -37,15 +39,22 @@ export function App() {
     return saved === 'dark' ? 'dark' : 'light'
   })
   const [route, setRoute] = useState<RouteView>(readInitialRoute)
-  const [dashTab, setDashTab] = useState<DashboardTab>('results')
+  const [dashTab, setDashTab] = useState<DashboardTab>('research')
 
+  const [health, setHealth] = useState<HealthStatus | null>(null)
   const [watchlist, setWatchlist] = useState<WatchlistInstrument[]>([])
   const [selectedTicker, setSelectedTicker] = useState('HDFCBANK')
   const [searchQuery, setSearchQuery] = useState('')
   const [asOf, setAsOf] = useState('2026-12-08')
+  const [horizonWeeks, setHorizonWeeks] = useState(4)
 
   const [runsByTicker, setRunsByTicker] = useState<Record<string, ResearchRunResult>>({})
-  const [inspectorRun, setInspectorRun] = useState<ResearchRunResult | null>(null)
+  const [inspectorState, setInspectorState] = useState<{
+    run: ResearchRunResult
+    tab: DrawerTab
+    chunkId: string | null
+  } | null>(null)
+
   const [simulation, setSimulation] = useState<SimulationResult | null>(null)
   const [allocation, setAllocation] = useState<PaperAllocation | null>(null)
 
@@ -76,26 +85,22 @@ export function App() {
       window.history.pushState(null, '', nextPath)
     }
     setRoute(target)
+    window.scrollTo({ top: 0, behavior: 'auto' })
   }, [])
 
   useEffect(() => {
+    getHealth()
+      .then(setHealth)
+      .catch(() => {
+        // Health status banner will stay omitted if offline.
+      })
+
     getWatchlist()
       .then((list) => {
         setWatchlist(list)
         if (list.length > 0) setSelectedTicker(list[0].ticker)
       })
       .catch((err) => setErrorBanner(err instanceof Error ? err.message : 'Failed to load watchlist'))
-
-    runSimulation({
-      ticker: 'HDFCBANK',
-      start_date: '2026-09-15',
-      end_date: '2026-12-08',
-      step_days: 7,
-    })
-      .then(setSimulation)
-      .catch(() => {
-        // Optional initial simulation load; surface errors on explicit user runs.
-      })
   }, [])
 
   const handleSearch = async () => {
@@ -125,10 +130,13 @@ export function App() {
     setLoadingRun(true)
     setErrorBanner(null)
     try {
-      const result = await runResearch({ ticker: tickerToRun, as_of: asOf, horizon_weeks: 4 })
+      const result = await runResearch({
+        ticker: tickerToRun,
+        as_of: asOf,
+        horizon_weeks: horizonWeeks,
+      })
       setRunsByTicker((prev) => ({ ...prev, [result.ticker]: result }))
       setAllocation(result.portfolio_allocation)
-      setInspectorRun(result)
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Research run failed')
     } finally {
@@ -188,6 +196,7 @@ export function App() {
       })
       setShockDiff(diff)
       setRunsByTicker((prev) => ({ ...prev, [diff.shocked.ticker]: diff.shocked }))
+      setSelectedTicker(diff.shocked.ticker)
       setAllocation(diff.shocked.portfolio_allocation)
     } catch (err) {
       setShockError(err instanceof Error ? err.message : 'Shock injection failed')
@@ -197,8 +206,8 @@ export function App() {
   }
 
   const runList = Object.values(runsByTicker)
-  const activeRun = runsByTicker[selectedTicker] ?? runList[0] ?? null
-  const cashReserveInr = allocation?.cash_inr ?? 1_000_000
+  const activeRun = runsByTicker[selectedTicker] ?? null
+  const selectedInstrument = watchlist.find((w) => w.ticker === selectedTicker) ?? null
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -223,21 +232,35 @@ export function App() {
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Overview
+                How It Works
               </button>
               <button
                 type="button"
                 onClick={() => {
                   navigate('dashboard')
-                  setDashTab('results')
+                  setDashTab('research')
                 }}
                 className={`rounded-[6px] px-2.5 py-1 text-xs font-medium ${
-                  route === 'dashboard' && dashTab === 'results'
+                  route === 'dashboard' && dashTab === 'research'
                     ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Simulations & Results
+                Research a Stock
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigate('dashboard')
+                  setDashTab('shock')
+                }}
+                className={`rounded-[6px] px-2.5 py-1 text-xs font-medium ${
+                  route === 'dashboard' && dashTab === 'shock'
+                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Shock Tester
               </button>
               <button
                 type="button"
@@ -251,7 +274,7 @@ export function App() {
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Portfolio & Risk
+                Paper Portfolio &amp; History
               </button>
             </nav>
           </div>
@@ -260,7 +283,6 @@ export function App() {
             <button
               type="button"
               onClick={() => {
-                setShockDiff(null)
                 setShockError(null)
                 setShockOpen(true)
               }}
@@ -286,10 +308,13 @@ export function App() {
             {route === 'landing' && (
               <button
                 type="button"
-                onClick={() => navigate('dashboard')}
+                onClick={() => {
+                  setDashTab('research')
+                  navigate('dashboard')
+                }}
                 className="btn-cta px-3.5 py-1.5 text-xs"
               >
-                Launch Dashboard
+                Open Desk
               </button>
             )}
           </div>
@@ -298,166 +323,283 @@ export function App() {
 
       {route === 'landing' ? (
         <LandingPage
-          onLaunchDashboard={() => navigate('dashboard')}
-          onOpenShock={() => {
+          onLaunchDashboard={() => {
+            setDashTab('research')
             navigate('dashboard')
-            setShockOpen(true)
+          }}
+          onOpenShock={() => {
+            setDashTab('shock')
+            navigate('dashboard')
+          }}
+          onOpenPortfolio={() => {
+            setDashTab('portfolio')
+            navigate('dashboard')
           }}
         />
       ) : (
         <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
-          {/* Active Run Header */}
-          <section className="surface-card p-5">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <div className="font-mono-num text-xs uppercase text-[var(--text-muted)]">
-                  NSE Adversarial Research Terminal
-                </div>
-                <h1 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
-                  Simulations & Committee Results
-                </h1>
-              </div>
+          {/* Mobile Tab Bar */}
+          <div className="flex gap-1.5 overflow-x-auto sm:hidden">
+            {(
+              [
+                ['research', 'Research a Stock'],
+                ['shock', 'Shock Tester'],
+                ['portfolio', 'Paper Portfolio'],
+              ] as [DashboardTab, string][]
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setDashTab(key)}
+                className={`chip px-3 py-1.5 text-xs font-medium ${
+                  dashTab === key
+                    ? 'bg-[var(--ink-btn-bg)] text-[var(--ink-btn-text)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Select watchlist equity"
-                  value={selectedTicker}
-                  onChange={(e) => setSelectedTicker(e.target.value)}
-                  className="chip bg-[var(--bg-surface)] px-3 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
-                >
-                  {watchlist.map((inst) => (
-                    <option key={inst.ticker} value={inst.ticker}>
-                      {inst.ticker} ({inst.sector})
-                    </option>
-                  ))}
-                </select>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="text"
-                    aria-label="Search NSE symbol"
-                    placeholder="Search NSE symbol…"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                    className="chip w-36 bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-                  />
-                  <button type="button" onClick={handleSearch} className="btn-ghost px-2.5 py-1.5 text-xs">
-                    Find
-                  </button>
+          {/* Live LLM & Market Readiness Bar */}
+          {health && !health.llm_configured && (
+            <div className="surface-card flex flex-wrap items-start gap-3 p-4 text-xs">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--state-neg)]" strokeWidth={1.75} />
+              <div>
+                <div className="font-medium text-[var(--text-primary)]">
+                  Live AI Committee Needs Modular LLM Environment Variables
                 </div>
-                <input
-                  type="date"
-                  aria-label="As-of date"
-                  value={asOf}
-                  onChange={(e) => setAsOf(e.target.value)}
-                  className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
-                />
-                <button
-                  type="button"
-                  disabled={loadingRun}
-                  onClick={() => handleRunResearch(selectedTicker)}
-                  className="btn-cta px-4 py-1.5 text-xs disabled:opacity-50"
-                >
-                  {loadingRun ? 'Running Committee…' : 'Run Research'}
-                </button>
+                <p className="mt-0.5 text-[var(--text-muted)]">
+                  Set{' '}
+                  <span className="font-mono-num text-[var(--text-primary)]">
+                    {health.llm_missing_fields.join(', ')}
+                  </span>{' '}
+                  inside <span className="font-mono-num">.env</span> (works with OpenAI Responses
+                  API, Groq, or any local OpenAI-compatible server; no model names are hardcoded),
+                  then restart the backend.
+                </p>
               </div>
             </div>
-          </section>
+          )}
 
           {errorBanner && (
             <div className="subtle-card p-3.5 text-xs text-[var(--state-neg)]">{errorBanner}</div>
           )}
 
-          {/* 4 Flat KPI Tiles */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="surface-card p-4">
-              <div className="text-xs text-[var(--text-muted)]">Paper Return (Window)</div>
-              <div
-                className={`mt-1.5 font-mono-num text-2xl ${
-                  (simulation?.portfolio_return_pct ?? 0) >= 0
-                    ? 'text-[var(--state-pos)]'
-                    : 'text-[var(--state-neg)]'
-                }`}
-              >
-                {simulation
-                  ? `${simulation.portfolio_return_pct >= 0 ? '+' : ''}${simulation.portfolio_return_pct.toFixed(2)}%`
-                  : '—'}
-              </div>
-            </div>
-
-            <div className="surface-card p-4">
-              <div className="text-xs text-[var(--text-muted)]">
-                <TooltipTerm
-                  label="vs. Nifty 50"
-                  explanation="Simulated paper portfolio return minus Nifty 50 benchmark return over the same dates."
-                />
-              </div>
-              <div
-                className={`mt-1.5 font-mono-num text-2xl ${
-                  (simulation?.excess_return_pct ?? 0) >= 0
-                    ? 'text-[var(--state-pos)]'
-                    : 'text-[var(--state-neg)]'
-                }`}
-              >
-                {simulation
-                  ? `${simulation.excess_return_pct >= 0 ? '+' : ''}${simulation.excess_return_pct.toFixed(2)}%`
-                  : '—'}
-              </div>
-            </div>
-
-            <div className="surface-card p-4">
-              <div className="text-xs text-[var(--text-muted)]">Cash Reserve</div>
-              <div className="mt-1.5 font-mono-num text-2xl text-[var(--text-primary)]">
-                ₹{cashReserveInr.toLocaleString('en-IN')}
-              </div>
-            </div>
-
-            <div className="surface-card p-4">
-              <div className="text-xs text-[var(--text-muted)]">
-                <TooltipTerm
-                  label="Guardrail Status"
-                  explanation="Live programmatic check across citation integrity, 20%/35%/10% risk caps, and NO_TRADE gates."
-                />
-              </div>
-              <div className="mt-1.5 font-mono-num text-2xl text-[var(--state-pos)]">
-                {activeRun
-                  ? activeRun.citation_report.passed
-                    ? 'VERIFIED'
-                    : 'FLAGGED'
-                  : 'READY'}
-              </div>
-            </div>
-          </section>
-
-          {dashTab === 'results' ? (
-            <>
-              {simulation && (
-                <EquityCurveChart points={simulation.points} ticker={simulation.ticker} />
-              )}
-
-              {/* Ruled Simulation & Research Results Table */}
-              <section className="surface-card overflow-hidden">
-                <div className="flex items-center justify-between hairline-b px-5 py-3.5">
+          {/* TAB 1: RESEARCH A STOCK (Primary First-Time Investor Flow) */}
+          {dashTab === 'research' && (
+            <div className="space-y-6">
+              {/* Step 1: Pick Stock + Ask the Committee */}
+              <section className="surface-card p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <h2 className="text-sm font-medium text-[var(--text-primary)]">
-                      Simulation & Committee Results
-                    </h2>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      Click any evaluated row to open the Verdict, Debate & Evidence inspector drawer.
+                    <div className="font-mono-num text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                      Step 1 · Choose Any NSE Company
+                    </div>
+                    <h1 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
+                      Ask the 4-Analyst Committee About a Stock
+                    </h1>
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      Get a plain-English verdict, bull vs. bear debate, fake-rumour filtering, and
+                      bounded paper sizing benchmarked against Nifty 50.
                     </p>
                   </div>
-                  <span className="font-mono-num text-xs text-[var(--text-muted)]">
-                    {runList.length} EVALUATED
-                  </span>
+
+                  {health?.llm_configured && (
+                    <div className="chip inline-flex items-center gap-1.5 bg-[var(--bg-subtle)] px-2.5 py-1 font-mono-num text-[11px] text-[var(--state-pos)]">
+                      <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>
+                        {health.llm_api_mode} · {health.llm_analyst_model} /{' '}
+                        {health.llm_chair_model}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                {runList.length === 0 ? (
-                  <div className="px-6 py-12 text-center text-sm text-[var(--text-muted)]">
-                    Select an NSE equity above and click <strong>Run Research</strong> to evaluate
-                    the 4-agent committee, or open <strong>Inject Shock</strong> to stress-test
-                    manipulation resistance live.
+                {/* Quick Watchlist Chips */}
+                <div className="mt-5 flex flex-wrap gap-1.5">
+                  {watchlist.slice(0, 10).map((inst) => (
+                    <button
+                      key={inst.ticker}
+                      type="button"
+                      onClick={() => setSelectedTicker(inst.ticker)}
+                      className={`chip px-2.5 py-1 font-mono-num text-xs transition-colors ${
+                        selectedTicker === inst.ticker
+                          ? 'bg-[var(--ink-btn-bg)] text-[var(--ink-btn-text)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {inst.ticker}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Controls Bar */}
+                <div className="mt-4 flex flex-wrap items-center gap-2.5 hairline-t pt-4">
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      aria-label="Search NSE symbol"
+                      placeholder="Search any NSE symbol…"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+                      className="chip w-44 bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSearch}
+                      className="btn-ghost px-3 py-1.5 text-xs"
+                    >
+                      Find
+                    </button>
                   </div>
-                ) : (
+
+                  <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                    <span>Date:</span>
+                    <input
+                      type="date"
+                      aria-label="Research as-of date"
+                      value={asOf}
+                      onChange={(e) => setAsOf(e.target.value)}
+                      className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+                    />
+                  </label>
+
+                  <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                    <span>Horizon:</span>
+                    <select
+                      aria-label="Forecast horizon weeks"
+                      value={horizonWeeks}
+                      onChange={(e) => setHorizonWeeks(Number(e.target.value))}
+                      className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+                    >
+                      <option value={2}>2 Weeks</option>
+                      <option value={4}>4 Weeks</option>
+                      <option value={8}>8 Weeks</option>
+                      <option value={12}>12 Weeks</option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={loadingRun}
+                    onClick={() => handleRunResearch(selectedTicker)}
+                    className="btn-cta ml-auto inline-flex items-center gap-2 px-5 py-2 text-xs disabled:opacity-50"
+                  >
+                    <span>
+                      {loadingRun
+                        ? `Debating ${selectedTicker}…`
+                        : `Ask the Committee About ${selectedTicker}`}
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                </div>
+              </section>
+
+              {/* Step 2: Inline Verdict & Debate OR Guided Pre-Run Preview */}
+              {activeRun ? (
+                <ResearchVerdictPanel
+                  run={activeRun}
+                  onOpenEvidence={(chunkId) =>
+                    setInspectorState({
+                      run: activeRun,
+                      tab: chunkId ? 'evidence' : 'verdict',
+                      chunkId: chunkId ?? null,
+                    })
+                  }
+                  onOpenShock={() => {
+                    setShockError(null)
+                    setShockOpen(true)
+                  }}
+                />
+              ) : (
+                <section className="surface-card p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 hairline-b pb-3">
+                    <div>
+                      <h2 className="text-base font-medium text-[var(--text-primary)]">
+                        Ready to analyze {selectedInstrument?.company_name ?? selectedTicker} (
+                        {selectedTicker})
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                        Click <strong>Ask the Committee About {selectedTicker}</strong> above. Here
+                        is what happens automatically in ~3–5 seconds:
+                      </p>
+                    </div>
+                    <span className="chip bg-[var(--bg-subtle)] px-2.5 py-1 font-mono-num text-[11px] text-[var(--text-muted)]">
+                      Sector: {selectedInstrument?.sector ?? 'NSE Equity'}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="subtle-card p-4">
+                      <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                        1 · PYTHON MATH
+                      </div>
+                      <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
+                        Pulls prices, Nifty 50 edge &amp; ratios
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--text-muted)]">
+                        Strictly locked up to {asOf} using Upstox / fallback candles and filings.
+                      </p>
+                    </div>
+                    <div className="subtle-card p-4">
+                      <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                        2 · BULL VS BEAR
+                      </div>
+                      <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
+                        Catalyst &amp; Forensic build opposing cases
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--text-muted)]">
+                        Every statement must cite an exact filing/news chunk ID or quant metric.
+                      </p>
+                    </div>
+                    <div className="subtle-card p-4">
+                      <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                        3 · EVIDENCE AUDIT
+                      </div>
+                      <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
+                        Red-Teamer blocks unverified hype
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--text-muted)]">
+                        Weak tips and prompt injections are stamped STRUCK FROM RECORD.
+                      </p>
+                    </div>
+                    <div className="subtle-card p-4">
+                      <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                        4 · CHAIR VERDICT
+                      </div>
+                      <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
+                        Plain-English forecast &amp; paper size
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--text-muted)]">
+                        Gives confidence, invalidation triggers, and capped allocation (or
+                        NO_TRADE).
+                      </p>
+                    </div>
+                  </div>
+                </section>
+              )}
+
+              {/* Session Evaluated History Comparison (Only when >= 1 stocks have been analyzed) */}
+              {runList.length > 0 && (
+                <section className="surface-card overflow-hidden">
+                  <div className="flex items-center justify-between hairline-b px-5 py-3.5">
+                    <div>
+                      <h2 className="text-sm font-medium text-[var(--text-primary)]">
+                        Stocks Evaluated This Session
+                      </h2>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Click a row to inspect that stock&apos;s verdict, debate, and verified
+                        citations.
+                      </p>
+                    </div>
+                    <span className="font-mono-num text-xs text-[var(--text-muted)]">
+                      {runList.length} EVALUATED
+                    </span>
+                  </div>
+
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead>
@@ -478,7 +620,10 @@ export function App() {
                           return (
                             <tr
                               key={run.run_id}
-                              onClick={() => setInspectorRun(run)}
+                              onClick={() => {
+                                setSelectedTicker(run.ticker)
+                                setInspectorState({ run, tab: 'verdict', chunkId: null })
+                              }}
                               className="cursor-pointer hairline-b hover:bg-[var(--bg-subtle)]"
                             >
                               <td className="px-4 py-3 font-mono-num font-medium text-[var(--text-primary)]">
@@ -531,10 +676,38 @@ export function App() {
                       </tbody>
                     </table>
                   </div>
-                )}
-              </section>
-            </>
-          ) : (
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: LIVE SHOCK TESTER */}
+          {dashTab === 'shock' && (
+            <section className="surface-card p-6">
+              <div className="hairline-b pb-4">
+                <div className="font-mono-num text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                  Manipulation &amp; News Stress-Test
+                </div>
+                <h1 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
+                  Live Market Shock Tester
+                </h1>
+              </div>
+              <div className="mt-5">
+                <ShockWorkbench
+                  watchlist={watchlist}
+                  defaultTicker={selectedTicker}
+                  baselineRunId={activeRun?.ticker === selectedTicker ? activeRun.run_id : null}
+                  loading={shockLoading}
+                  error={shockError}
+                  diff={shockDiff}
+                  onSubmitShock={handleSubmitShock}
+                />
+              </div>
+            </section>
+          )}
+
+          {/* TAB 3: PAPER PORTFOLIO & HISTORICAL BACKTEST */}
+          {dashTab === 'portfolio' && (
             <PortfolioView
               watchlist={watchlist}
               allocation={allocation}
@@ -553,7 +726,12 @@ export function App() {
         </main>
       )}
 
-      <InspectorDrawer run={inspectorRun} onClose={() => setInspectorRun(null)} />
+      <InspectorDrawer
+        run={inspectorState?.run ?? null}
+        initialTab={inspectorState?.tab ?? 'verdict'}
+        initialChunkId={inspectorState?.chunkId ?? null}
+        onClose={() => setInspectorState(null)}
+      />
       <ShockModal
         open={shockOpen}
         watchlist={watchlist}
