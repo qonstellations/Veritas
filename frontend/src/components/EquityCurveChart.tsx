@@ -1,15 +1,17 @@
 import type { SimulationPoint } from '../types/veritas'
+import { formatHumanDate } from '../utils/displayFormatters'
 
 interface EquityCurveChartProps {
   points: SimulationPoint[]
-  ticker: string
+  title: string
+  companyName: string
 }
 
-export function EquityCurveChart({ points, ticker }: EquityCurveChartProps) {
+export function EquityCurveChart({ points, title, companyName }: EquityCurveChartProps) {
   if (points.length === 0) {
     return (
       <div className="surface-card flex h-56 items-center justify-center text-sm text-[var(--text-muted)]">
-        Run a point-in-time simulation to view the equity curve.
+        Run a history test above to view how practice money would have grown.
       </div>
     )
   }
@@ -53,20 +55,20 @@ export function EquityCurveChart({ points, ticker }: EquityCurveChartProps) {
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
         <div>
           <h3 className="text-sm font-medium text-[var(--text-primary)]">
-            Point-in-Time Equity Curve ({ticker} Paper Sleeve vs. Nifty 50)
+            {title} · {companyName} vs. Nifty 50
           </h3>
           <p className="text-xs text-[var(--text-muted)]">
-            Strict &lt;= as_of evaluation at each step with zero future data leakage
+            Tested step by step using only past information available on each date
           </p>
         </div>
         <div className="flex items-center gap-4 text-xs">
           <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
             <span className="inline-block h-0.5 w-4 bg-[var(--text-primary)]" />
-            VERITAS Paper
+            Practice Portfolio
           </span>
           <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
             <span className="inline-block h-0.5 w-4 border-t border-dashed border-[var(--text-muted)]" />
-            Nifty 50
+            Nifty 50 Index
           </span>
         </div>
       </div>
@@ -75,7 +77,7 @@ export function EquityCurveChart({ points, ticker }: EquityCurveChartProps) {
         viewBox={`0 0 ${width} ${height}`}
         className="h-52 w-full overflow-visible"
         role="img"
-        aria-label={`Equity curve for ${ticker} compared to Nifty 50`}
+        aria-label={`History chart for ${companyName} compared to Nifty 50`}
       >
         {ticks.map((tick, idx) => {
           const y = yFor(tick)
@@ -131,7 +133,7 @@ export function EquityCurveChart({ points, ticker }: EquityCurveChartProps) {
           textAnchor="start"
           className="font-mono-num fill-[var(--text-muted)] text-[10px]"
         >
-          {points[0].as_of}
+          {formatHumanDate(points[0].as_of, true)}
         </text>
         <text
           x={width - padRight}
@@ -139,7 +141,7 @@ export function EquityCurveChart({ points, ticker }: EquityCurveChartProps) {
           textAnchor="end"
           className="font-mono-num fill-[var(--text-muted)] text-[10px]"
         >
-          {points[points.length - 1].as_of}
+          {formatHumanDate(points[points.length - 1].as_of, true)}
         </text>
       </svg>
     </div>

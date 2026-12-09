@@ -24,6 +24,14 @@ import type {
   ThemeMode,
   WatchlistInstrument,
 } from './types/veritas'
+import {
+  cleanTicker,
+  formatAsOfDate,
+  formatDirectionShort,
+  formatPositionAction,
+  formatVsNifty,
+  getCompanyName,
+} from './utils/displayFormatters'
 
 type RouteView = 'landing' | 'dashboard'
 type DashboardTab = 'research' | 'shock' | 'portfolio'
@@ -92,7 +100,7 @@ export function App() {
     getHealth()
       .then(setHealth)
       .catch(() => {
-        // Health status banner will stay omitted if offline.
+        // Health status remains silent if server unavailable
       })
 
     getWatchlist()
@@ -100,7 +108,7 @@ export function App() {
         setWatchlist(list)
         if (list.length > 0) setSelectedTicker(list[0].ticker)
       })
-      .catch((err) => setErrorBanner(err instanceof Error ? err.message : 'Failed to load watchlist'))
+      .catch((err) => setErrorBanner(err instanceof Error ? err.message : 'Could not load stocks'))
   }, [])
 
   const handleSearch = async () => {
@@ -122,7 +130,7 @@ export function App() {
         })
       }
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Instrument search failed')
+      setErrorBanner(err instanceof Error ? err.message : 'Could not find that stock')
     }
   }
 
@@ -138,7 +146,7 @@ export function App() {
       setRunsByTicker((prev) => ({ ...prev, [result.ticker]: result }))
       setAllocation(result.portfolio_allocation)
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Research run failed')
+      setErrorBanner(err instanceof Error ? err.message : 'Analysis failed')
     } finally {
       setLoadingRun(false)
     }
@@ -161,7 +169,7 @@ export function App() {
       })
       setSimulation(sim)
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Simulation failed')
+      setErrorBanner(err instanceof Error ? err.message : 'Backtest failed')
     } finally {
       setLoadingSim(false)
     }
@@ -174,7 +182,7 @@ export function App() {
       const alloc = await rebalancePortfolio({ tickers, as_of: asOf })
       setAllocation(alloc)
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Portfolio rebalance failed')
+      setErrorBanner(err instanceof Error ? err.message : 'Could not build practice portfolio')
     } finally {
       setLoadingRebalance(false)
     }
@@ -199,7 +207,7 @@ export function App() {
       setSelectedTicker(diff.shocked.ticker)
       setAllocation(diff.shocked.portfolio_allocation)
     } catch (err) {
-      setShockError(err instanceof Error ? err.message : 'Shock injection failed')
+      setShockError(err instanceof Error ? err.message : 'News test failed')
     } finally {
       setShockLoading(false)
     }
@@ -208,6 +216,7 @@ export function App() {
   const runList = Object.values(runsByTicker)
   const activeRun = runsByTicker[selectedTicker] ?? null
   const selectedInstrument = watchlist.find((w) => w.ticker === selectedTicker) ?? null
+  const activeCompanyName = selectedInstrument?.company_name ?? cleanTicker(selectedTicker)
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -260,7 +269,7 @@ export function App() {
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Shock Tester
+                News Tester
               </button>
               <button
                 type="button"
@@ -274,7 +283,7 @@ export function App() {
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Paper Portfolio &amp; History
+                Practice Portfolio
               </button>
             </nav>
           </div>
@@ -289,7 +298,7 @@ export function App() {
               className="btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
             >
               <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>Inject Shock</span>
+              <span>Test News Event</span>
             </button>
 
             <button
@@ -314,7 +323,7 @@ export function App() {
                 }}
                 className="btn-cta px-3.5 py-1.5 text-xs"
               >
-                Open Desk
+                Research a Stock
               </button>
             )}
           </div>
@@ -343,8 +352,8 @@ export function App() {
             {(
               [
                 ['research', 'Research a Stock'],
-                ['shock', 'Shock Tester'],
-                ['portfolio', 'Paper Portfolio'],
+                ['shock', 'News Tester'],
+                ['portfolio', 'Practice Portfolio'],
               ] as [DashboardTab, string][]
             ).map(([key, label]) => (
               <button
@@ -362,22 +371,23 @@ export function App() {
             ))}
           </div>
 
-          {/* Live LLM & Market Readiness Bar */}
+          {/* Setup Reminder (Only if env settings missing) */}
           {health && !health.llm_configured && (
             <div className="surface-card flex flex-wrap items-start gap-3 p-4 text-xs">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--state-neg)]" strokeWidth={1.75} />
+              <AlertCircle
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--state-neg)]"
+                strokeWidth={1.75}
+              />
               <div>
                 <div className="font-medium text-[var(--text-primary)]">
-                  Live AI Committee Needs Modular LLM Environment Variables
+                  Model settings needed to run new analyses
                 </div>
                 <p className="mt-0.5 text-[var(--text-muted)]">
-                  Set{' '}
+                  Add{' '}
                   <span className="font-mono-num text-[var(--text-primary)]">
                     {health.llm_missing_fields.join(', ')}
                   </span>{' '}
-                  inside <span className="font-mono-num">.env</span> (works with OpenAI Responses
-                  API, Groq, or any local OpenAI-compatible server; no model names are hardcoded),
-                  then restart the backend.
+                  to your <span className="font-mono-num">.env</span> file and restart the app.
                 </p>
               </div>
             </div>
@@ -387,50 +397,47 @@ export function App() {
             <div className="subtle-card p-3.5 text-xs text-[var(--state-neg)]">{errorBanner}</div>
           )}
 
-          {/* TAB 1: RESEARCH A STOCK (Primary First-Time Investor Flow) */}
+          {/* TAB 1: RESEARCH A STOCK */}
           {dashTab === 'research' && (
             <div className="space-y-6">
-              {/* Step 1: Pick Stock + Ask the Committee */}
+              {/* Step 1: Pick Stock */}
               <section className="surface-card p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <div className="font-mono-num text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                      Step 1 · Choose Any NSE Company
-                    </div>
+                    <div className="text-xs font-medium text-[var(--text-muted)]">Step 1</div>
                     <h1 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
-                      Ask the 4-Analyst Committee About a Stock
+                      Check any Indian company before putting practice money in
                     </h1>
                     <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      Get a plain-English verdict, bull vs. bear debate, fake-rumour filtering, and
-                      bounded paper sizing benchmarked against Nifty 50.
+                      See both sides of the story, check real numbers, and spot fake rumours.
                     </p>
                   </div>
 
                   {health?.llm_configured && (
-                    <div className="chip inline-flex items-center gap-1.5 bg-[var(--bg-subtle)] px-2.5 py-1 font-mono-num text-[11px] text-[var(--state-pos)]">
+                    <div className="chip inline-flex items-center gap-1.5 bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--state-pos)]">
                       <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      <span>
-                        {health.llm_api_mode} · {health.llm_analyst_model} /{' '}
-                        {health.llm_chair_model}
-                      </span>
+                      <span>Ready to analyze</span>
                     </div>
                   )}
                 </div>
 
-                {/* Quick Watchlist Chips */}
+                {/* Popular Stock Pills */}
                 <div className="mt-5 flex flex-wrap gap-1.5">
                   {watchlist.slice(0, 10).map((inst) => (
                     <button
                       key={inst.ticker}
                       type="button"
                       onClick={() => setSelectedTicker(inst.ticker)}
-                      className={`chip px-2.5 py-1 font-mono-num text-xs transition-colors ${
+                      className={`chip px-3 py-1 text-xs transition-colors ${
                         selectedTicker === inst.ticker
                           ? 'bg-[var(--ink-btn-bg)] text-[var(--ink-btn-text)]'
                           : 'bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                       }`}
                     >
-                      {inst.ticker}
+                      <span>{inst.company_name}</span>
+                      <span className="ml-1.5 font-mono-num text-[10px] opacity-70">
+                        {cleanTicker(inst.ticker)}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -440,8 +447,8 @@ export function App() {
                   <div className="flex items-center gap-1">
                     <input
                       type="text"
-                      aria-label="Search NSE symbol"
-                      placeholder="Search any NSE symbol…"
+                      aria-label="Search company name or symbol"
+                      placeholder="Search any NSE stock…"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
@@ -460,7 +467,7 @@ export function App() {
                     <span>Date:</span>
                     <input
                       type="date"
-                      aria-label="Research as-of date"
+                      aria-label="Check as of date"
                       value={asOf}
                       onChange={(e) => setAsOf(e.target.value)}
                       className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
@@ -468,12 +475,12 @@ export function App() {
                   </label>
 
                   <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                    <span>Horizon:</span>
+                    <span>Timeframe:</span>
                     <select
-                      aria-label="Forecast horizon weeks"
+                      aria-label="Forecast timeframe"
                       value={horizonWeeks}
                       onChange={(e) => setHorizonWeeks(Number(e.target.value))}
-                      className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+                      className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
                     >
                       <option value={2}>2 Weeks</option>
                       <option value={4}>4 Weeks</option>
@@ -489,19 +496,18 @@ export function App() {
                     className="btn-cta ml-auto inline-flex items-center gap-2 px-5 py-2 text-xs disabled:opacity-50"
                   >
                     <span>
-                      {loadingRun
-                        ? `Debating ${selectedTicker}…`
-                        : `Ask the Committee About ${selectedTicker}`}
+                      {loadingRun ? `Checking ${activeCompanyName}…` : `Check ${activeCompanyName}`}
                     </span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
               </section>
 
-              {/* Step 2: Inline Verdict & Debate OR Guided Pre-Run Preview */}
+              {/* Step 2: Inline Verdict & Debate OR Starter Preview */}
               {activeRun ? (
                 <ResearchVerdictPanel
                   run={activeRun}
+                  companyName={getCompanyName(activeRun.ticker, watchlist)}
                   onOpenEvidence={(chunkId) =>
                     setInspectorState({
                       run: activeRun,
@@ -519,84 +525,82 @@ export function App() {
                   <div className="flex flex-wrap items-center justify-between gap-2 hairline-b pb-3">
                     <div>
                       <h2 className="text-base font-medium text-[var(--text-primary)]">
-                        Ready to analyze {selectedInstrument?.company_name ?? selectedTicker} (
-                        {selectedTicker})
+                        Ready to check {activeCompanyName}
+                        <span className="ml-2 font-mono-num text-xs text-[var(--text-muted)]">
+                          {cleanTicker(selectedTicker)}
+                        </span>
                       </h2>
                       <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                        Click <strong>Ask the Committee About {selectedTicker}</strong> above. Here
-                        is what happens automatically in ~3–5 seconds:
+                        Click <strong>Check {activeCompanyName}</strong> above to get a clear answer
+                        in a few seconds.
                       </p>
                     </div>
-                    <span className="chip bg-[var(--bg-subtle)] px-2.5 py-1 font-mono-num text-[11px] text-[var(--text-muted)]">
-                      Sector: {selectedInstrument?.sector ?? 'NSE Equity'}
+                    <span className="chip bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--text-muted)]">
+                      {selectedInstrument?.sector ?? 'Indian Equity'}
                     </span>
                   </div>
 
                   <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="subtle-card p-4">
-                      <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
-                        1 · PYTHON MATH
-                      </div>
+                      <div className="text-xs font-medium text-[var(--text-muted)]">1 · Facts</div>
                       <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        Pulls prices, Nifty 50 edge &amp; ratios
+                        The Numbers
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Strictly locked up to {asOf} using Upstox / fallback candles and filings.
+                        Checks share price, profit growth, and official filings {formatAsOfDate(asOf).toLowerCase()}.
                       </p>
                     </div>
                     <div className="subtle-card p-4">
-                      <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
-                        2 · BULL VS BEAR
+                      <div className="text-xs font-medium text-[var(--text-muted)]">
+                        2 · Both Sides
                       </div>
                       <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        Catalyst &amp; Forensic build opposing cases
+                        Case to Buy vs. Skip
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Every statement must cite an exact filing/news chunk ID or quant metric.
+                        Argues both reasons the stock could rise and risks that could hurt it.
                       </p>
                     </div>
                     <div className="subtle-card p-4">
-                      <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
-                        3 · EVIDENCE AUDIT
+                      <div className="text-xs font-medium text-[var(--text-muted)]">
+                        3 · Fact-Check
                       </div>
                       <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        Red-Teamer blocks unverified hype
+                        Filter Out Rumours
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Weak tips and prompt injections are stamped STRUCK FROM RECORD.
+                        Removes weak claims, unverified tips, or tricked headlines.
                       </p>
                     </div>
                     <div className="subtle-card p-4">
-                      <div className="font-mono-num text-[11px] text-[var(--text-muted)]">
-                        4 · CHAIR VERDICT
+                      <div className="text-xs font-medium text-[var(--text-muted)]">
+                        4 · Verdict
                       </div>
                       <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        Plain-English forecast &amp; paper size
+                        Clear Practice Decision
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Gives confidence, invalidation triggers, and capped allocation (or
-                        NO_TRADE).
+                        Gives simple odds, a safe practice size, or recommends skipping.
                       </p>
                     </div>
                   </div>
                 </section>
               )}
 
-              {/* Session Evaluated History Comparison (Only when >= 1 stocks have been analyzed) */}
+              {/* Session Comparison Table */}
               {runList.length > 0 && (
                 <section className="surface-card overflow-hidden">
                   <div className="flex items-center justify-between hairline-b px-5 py-3.5">
                     <div>
                       <h2 className="text-sm font-medium text-[var(--text-primary)]">
-                        Stocks Evaluated This Session
+                        Stocks Checked Today
                       </h2>
                       <p className="text-xs text-[var(--text-muted)]">
-                        Click a row to inspect that stock&apos;s verdict, debate, and verified
-                        citations.
+                        Click any row to open the full details and source passages.
                       </p>
                     </div>
-                    <span className="font-mono-num text-xs text-[var(--text-muted)]">
-                      {runList.length} EVALUATED
+                    <span className="text-xs text-[var(--text-muted)]">
+                      {runList.length} checked
                     </span>
                   </div>
 
@@ -604,19 +608,20 @@ export function App() {
                     <table className="w-full text-left text-sm">
                       <thead>
                         <tr className="hairline-b bg-[var(--bg-subtle)] text-xs text-[var(--text-muted)]">
-                          <th className="px-4 py-2.5 font-medium">Ticker</th>
-                          <th className="px-4 py-2.5 text-right font-medium">Last Close</th>
-                          <th className="px-4 py-2.5 text-right font-medium">3M vs Nifty</th>
-                          <th className="px-4 py-2.5 font-medium">Chair Verdict</th>
-                          <th className="px-4 py-2.5 text-right font-medium">Prob.</th>
-                          <th className="px-4 py-2.5 text-right font-medium">Paper Weight</th>
-                          <th className="px-4 py-2.5 text-right font-medium">Citations</th>
+                          <th className="px-4 py-2.5 font-medium">Company</th>
+                          <th className="px-4 py-2.5 text-right font-medium">Share Price</th>
+                          <th className="px-4 py-2.5 font-medium">vs. Nifty 50</th>
+                          <th className="px-4 py-2.5 font-medium">Verdict</th>
+                          <th className="px-4 py-2.5 text-right font-medium">Odds</th>
+                          <th className="px-4 py-2.5 text-right font-medium">Practice Size</th>
+                          <th className="px-4 py-2.5 text-right font-medium">Sources Verified</th>
                         </tr>
                       </thead>
                       <tbody>
                         {runList.map((run) => {
                           const pos = run.portfolio_allocation.positions[0]
                           const alpha = run.quant_snapshot.price_metrics.vs_nifty50_3m_pct
+                          const name = getCompanyName(run.ticker, watchlist)
                           return (
                             <tr
                               key={run.run_id}
@@ -626,29 +631,27 @@ export function App() {
                               }}
                               className="cursor-pointer hairline-b hover:bg-[var(--bg-subtle)]"
                             >
-                              <td className="px-4 py-3 font-mono-num font-medium text-[var(--text-primary)]">
-                                {run.ticker}
-                                <span className="ml-2 text-xs font-normal text-[var(--text-muted)]">
-                                  {run.quant_snapshot.sector}
+                              <td className="px-4 py-3 font-medium text-[var(--text-primary)]">
+                                <span>{name}</span>
+                                <span className="ml-2 font-mono-num text-xs font-normal text-[var(--text-muted)]">
+                                  {cleanTicker(run.ticker)}
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-right font-mono-num">
                                 ₹{run.quant_snapshot.price_metrics.last_close.toFixed(2)}
                               </td>
                               <td
-                                className={`px-4 py-3 text-right font-mono-num ${
+                                className={`px-4 py-3 text-xs ${
                                   (alpha ?? 0) >= 0
                                     ? 'text-[var(--state-pos)]'
                                     : 'text-[var(--state-neg)]'
                                 }`}
                               >
-                                {alpha !== null
-                                  ? `${alpha >= 0 ? '+' : ''}${alpha.toFixed(2)}%`
-                                  : '—'}
+                                {formatVsNifty(alpha)}
                               </td>
                               <td className="px-4 py-3">
-                                <span className="chip px-2 py-0.5 font-mono-num text-xs">
-                                  {run.chair.direction}
+                                <span className="chip px-2 py-0.5 text-xs font-medium">
+                                  {formatDirectionShort(run.chair.direction)}
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-right font-mono-num">
@@ -656,8 +659,8 @@ export function App() {
                               </td>
                               <td className="px-4 py-3 text-right font-mono-num">
                                 {pos && pos.action === 'ALLOCATE'
-                                  ? `${(pos.weight * 100).toFixed(2)}%`
-                                  : 'NO_TRADE'}
+                                  ? `₹${pos.allocation_inr.toLocaleString('en-IN')}`
+                                  : formatPositionAction('NO_TRADE')}
                               </td>
                               <td className="px-4 py-3 text-right font-mono-num">
                                 <span
@@ -681,15 +684,12 @@ export function App() {
             </div>
           )}
 
-          {/* TAB 2: LIVE SHOCK TESTER */}
+          {/* TAB 2: NEWS & RUMOUR TESTER */}
           {dashTab === 'shock' && (
             <section className="surface-card p-6">
               <div className="hairline-b pb-4">
-                <div className="font-mono-num text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                  Manipulation &amp; News Stress-Test
-                </div>
-                <h1 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
-                  Live Market Shock Tester
+                <h1 className="text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
+                  Test a Breaking News Event
                 </h1>
               </div>
               <div className="mt-5">
@@ -706,7 +706,7 @@ export function App() {
             </section>
           )}
 
-          {/* TAB 3: PAPER PORTFOLIO & HISTORICAL BACKTEST */}
+          {/* TAB 3: PRACTICE PORTFOLIO & BACKTEST */}
           {dashTab === 'portfolio' && (
             <PortfolioView
               watchlist={watchlist}
@@ -720,14 +720,14 @@ export function App() {
           )}
 
           <footer className="hairline-t pt-5 text-xs text-[var(--text-muted)]">
-            Educational research only — not SEBI-registered investment advice. No promised or
-            guaranteed returns. Paper trading simulation only.
+            For learning only — uses practice money, not financial advice.
           </footer>
         </main>
       )}
 
       <InspectorDrawer
         run={inspectorState?.run ?? null}
+        companyName={inspectorState ? getCompanyName(inspectorState.run.ticker, watchlist) : ''}
         initialTab={inspectorState?.tab ?? 'verdict'}
         initialChunkId={inspectorState?.chunkId ?? null}
         onClose={() => setInspectorState(null)}

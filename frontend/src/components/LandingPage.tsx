@@ -23,69 +23,65 @@ interface LandingPageProps {
 const STORY_STAGES = [
   {
     step: '01',
-    tag: 'TIME-LOCKED FACTS',
-    title: 'Gather real NSE numbers and filings—no peeking into the future',
+    tag: 'FACTS',
+    title: 'Check the facts',
     plainEnglish:
-      'When you pick a company and a date, VERITAS pulls stock prices, financial ratios, quarterly filings, and news published strictly on or before that date.',
-    whyItMatters:
-      'Every paragraph gets an exact tracking ID like [HDFCBANK_filing_q2fy27_c1], so the AI can never invent fake facts.',
-    sampleBadge: '100% Date-Bounded <= as_of',
+      'Pulls real NSE prices, company financials, and official filings up to your chosen date.',
+    whyItMatters: 'Every claim links back to a real source so nothing can be made up.',
+    sampleBadge: 'Source-linked data',
   },
   {
     step: '02',
-    tag: 'OPPOSING ANALYSTS',
-    title: 'Two analysts argue opposite sides—under strict evidence rules',
+    tag: 'DEBATE',
+    title: 'Hear both sides',
     plainEnglish:
-      'The Catalyst searches for real growth triggers. The Forensic hunts debt pressure, expensive valuation, and slowing margins.',
-    whyItMatters:
-      'If the upside is weak, The Catalyst must admit it. Every single claim must link to a real document ID or Python metric.',
-    sampleBadge: 'The Catalyst vs. The Forensic',
+      'One view looks for growth, another hunts for risks, and a fact-checker throws out weak claims or rumours.',
+    whyItMatters: 'You see both the upside and the dangers before risking a rupee.',
+    sampleBadge: 'Growth vs. Risks',
   },
   {
     step: '03',
-    tag: 'MANIPULATION FIREWALL',
-    title: 'A hostile auditor strikes out fake rumours and hidden prompt attacks',
+    tag: 'DECISION',
+    title: 'Get a clear answer',
     plainEnglish:
-      'What happens if an anonymous WhatsApp tip or poisoned article tries to trick the AI into yelling "99% BUY"?',
-    whyItMatters:
-      'Our Python sanitizer flags suspicious inputs first, and The Red-Teamer stamps uncorroborated claims STRUCK FROM RECORD.',
-    sampleBadge: 'Zero Rumour Contamination',
+      'Plain-English summary, simple odds over the next 4 weeks, and what could change our mind.',
+    whyItMatters: 'No confusing finance jargon—just clear reasoning anyone can follow.',
+    sampleBadge: '4-week outlook',
   },
   {
     step: '04',
-    tag: 'PLAIN-ENGLISH DECISION',
-    title: 'One beginner-friendly verdict plus automatic ₹10,00,000 safety caps',
+    tag: 'SAFETY',
+    title: 'Practice safely',
     plainEnglish:
-      'The Chair speaks in everyday English: clear forecast vs. Nifty 50, what would prove the call wrong, and whether staying in cash (NO_TRADE) is smarter.',
-    whyItMatters:
-      'All position weights and drawdown brakes run deterministically in Python—max 20% in one stock, max 35% in one sector.',
-    sampleBadge: 'Bounded Paper Allocation or NO_TRADE',
+      'Builds a pretend portfolio with built-in safety caps, and happily skips stocks when the evidence isn’t strong enough.',
+    whyItMatters: 'No single stock takes too much of your practice budget.',
+    sampleBadge: 'Practice money only',
   },
 ]
 
 const DESK_MODES = [
   {
     number: '01',
-    title: 'Research Any NSE Stock',
+    title: 'Research Any Stock',
     description:
-      'Pick a Nifty 50 leader or search any NSE company. Read the verdict, bull-vs-bear debate, and every verified source.',
-    cta: 'Open Stock Research',
+      'Pick an Indian company, read both sides in plain English, and click through to the exact sources.',
+    cta: 'Research a Stock',
     action: 'research' as const,
   },
   {
     number: '02',
-    title: 'Test a Breaking News or Fake Tip',
+    title: 'Test a Breaking News Event',
     description:
-      'Drop a real RBI rate shock, fake fraud rumour, or prompt-injection attack into the feed and inspect the Before vs. After diff.',
-    cta: 'Open Shock Tester',
+      'Drop in a rate hike, fake fraud rumour, or tricked document and watch how the verdict reacts.',
+    cta: 'Open News Tester',
     action: 'shock' as const,
   },
   {
     number: '03',
-    title: 'Build a Safe Paper Portfolio',
+    title: 'Practice With ₹10,00,000',
     description:
-      'Spread ₹10,00,000 virtual capital across stocks under hard risk limits and replay history to check performance vs. Nifty 50.',
-    cta: 'Open Paper Portfolio',
+      'Build a balanced practice portfolio with automatic safety limits and test how it held up in the past.',
+    cta: 'Open Practice Portfolio',
     action: 'portfolio' as const,
   },
 ]
@@ -102,7 +98,6 @@ export function LandingPage({
       const mm = gsap.matchMedia()
 
       mm.add('(prefers-reduced-motion: no-preference)', () => {
-        // 1. Hero choreographed entrance timeline
         const heroTl = gsap.timeline({
           defaults: { duration: 0.65, ease: 'power3.out' },
         })
@@ -133,7 +128,6 @@ export function LandingPage({
             '<0.2',
           )
 
-        // 2. Vertical timeline progress spine scrubbed smoothly on scroll
         gsap.fromTo(
           '.timeline-progress-fill',
           { scaleY: 0, transformOrigin: 'top center' },
@@ -149,7 +143,6 @@ export function LandingPage({
           },
         )
 
-        // 3. Each courtroom stage card animates smoothly as user scrolls into it
         const stageCards = gsap.utils.toArray<HTMLElement>('.story-stage-card')
         stageCards.forEach((card) => {
           gsap.from(card, {
@@ -165,7 +158,6 @@ export function LandingPage({
           })
         })
 
-        // 4. Batched comparison & goal cards entrance
         ScrollTrigger.batch('.scroll-reveal-tile', {
           interval: 0.1,
           batchMax: 3,
@@ -196,23 +188,21 @@ export function LandingPage({
 
   return (
     <div ref={containerRef} className="mx-auto max-w-6xl px-6 py-12 sm:py-20">
-      {/* SECTION 1: Hero + Interactive Example Outcome */}
+      {/* Hero */}
       <section className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-12">
         <div className="lg:col-span-7">
           <div className="hero-stagger chip inline-flex items-center gap-2 bg-[var(--bg-surface)] px-3 py-1 text-xs text-[var(--text-muted)]">
-            <span className="font-mono-num uppercase tracking-wider">
-              VERITAS · Educational NSE Investment Research Desk
-            </span>
+            <span>Indian Stock Research · Practice Money Only</span>
           </div>
 
           <h1 className="hero-stagger mt-6 text-4xl font-normal leading-[1.08] tracking-[-0.025em] text-[var(--text-primary)] sm:text-5xl lg:text-[54px]">
-            Stop guessing from stock tips. Watch four analysts verify the facts.
+            Know why before you buy.
           </h1>
 
           <p className="hero-stagger mt-5 max-w-xl text-base leading-relaxed text-[var(--text-muted)] sm:text-lg">
-            Pick any Indian stock on NSE. Four specialized AI analysts debate real prices, company
-            filings, and news—strike out fake rumours and hidden prompt traps—and tell you in plain
-            English whether to allocate paper capital or stay safely in cash.
+            Stock tips and headlines are noisy. VERITAS checks real Indian market numbers, argues
+            both sides of a company, ignores fake rumours, and tests ideas with practice money—with
+            every claim linked to its source.
           </p>
 
           <div className="hero-stagger mt-7 flex flex-wrap items-center gap-3">
@@ -221,7 +211,7 @@ export function LandingPage({
               onClick={onLaunchDashboard}
               className="btn-cta inline-flex items-center gap-2 px-5 py-2.5 text-sm"
             >
-              <span>Research an NSE Stock</span>
+              <span>Research a Stock</span>
               <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
             </button>
             <button
@@ -230,87 +220,82 @@ export function LandingPage({
               className="btn-ink inline-flex items-center gap-2 px-5 py-2.5 text-sm"
             >
               <ShieldAlert className="h-4 w-4" strokeWidth={1.75} />
-              <span>Test a Fake Rumour Attack</span>
+              <span>Test a Fake Rumour</span>
             </button>
           </div>
 
           <div className="hero-stagger mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-[var(--text-muted)]">
-            <span>✓ Paper Trading Only (₹10,00,000 virtual)</span>
-            <span>✓ Every Claim Links to a Source ID</span>
-            <span>✓ Plain-English Indian Retail Mode</span>
+            <span>✓ ₹10,00,000 practice budget</span>
+            <span>✓ Every claim cites its source</span>
+            <span>✓ Built-in safety caps</span>
           </div>
         </div>
 
-        {/* Example Question -> Committee Outcome Card */}
+        {/* Plain Example Outcome Card */}
         <div className="hero-preview-card surface-card p-6 lg:col-span-5">
           <div className="flex items-center justify-between hairline-b pb-3">
-            <span className="font-mono-num text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-              Sample Question Answered
-            </span>
-            <span className="chip bg-[var(--bg-subtle)] px-2 py-0.5 font-mono-num text-[11px] text-[var(--state-pos)]">
-              100% VERIFIED
+            <span className="text-xs font-medium text-[var(--text-muted)]">Sample Check</span>
+            <span className="chip bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--state-pos)]">
+              Verified Sources
             </span>
           </div>
 
           <p className="mt-4 text-sm font-medium text-[var(--text-primary)]">
-            “Should I put paper money into HDFC Bank for the next 4 weeks?”
+            “Is HDFC Bank a good practice pick for the next 4 weeks?”
           </p>
 
           <div className="mt-4 space-y-2">
             <div className="hero-preview-step subtle-card flex items-center justify-between px-3 py-2 text-xs">
-              <span className="text-[var(--text-primary)]">1. Python Numbers & Filings</span>
-              <span className="font-mono-num text-[var(--text-muted)]">as_of locked</span>
+              <span className="text-[var(--text-primary)]">1. Prices &amp; company filings</span>
+              <span className="text-[var(--text-muted)]">Checked</span>
             </div>
             <div className="hero-preview-step subtle-card flex items-center justify-between px-3 py-2 text-xs">
-              <span className="text-[var(--text-primary)]">2. Catalyst vs. Forensic</span>
-              <span className="font-mono-num text-[var(--text-muted)]">6 cited claims</span>
+              <span className="text-[var(--text-primary)]">2. Case to buy vs. case to skip</span>
+              <span className="text-[var(--text-muted)]">6 linked points</span>
             </div>
             <div className="hero-preview-step subtle-card flex items-center justify-between px-3 py-2 text-xs">
-              <span className="text-[var(--text-primary)]">3. Red-Team Manipulation Check</span>
-              <span className="font-mono-num text-[var(--state-neg)]">1 rumour struck</span>
+              <span className="text-[var(--text-primary)]">3. Fact-check &amp; rumour filter</span>
+              <span className="text-[var(--state-neg)]">1 rumour ignored</span>
             </div>
             <div className="hero-preview-step subtle-card flex items-center justify-between px-3 py-2 text-xs">
-              <span className="text-[var(--text-primary)]">4. Chair Verdict & Risk Cap</span>
+              <span className="text-[var(--text-primary)]">4. Safe practice size</span>
               <span className="font-mono-num text-[var(--state-pos)]">₹1,42,000 max</span>
             </div>
           </div>
 
           <div className="mt-4 hairline-t pt-4">
             <div className="flex items-baseline justify-between">
-              <span className="text-xs text-[var(--text-muted)]">Outcome vs. Nifty 50</span>
+              <span className="text-xs text-[var(--text-muted)]">Verdict vs. Nifty 50</span>
               <span className="font-mono-num text-sm font-medium text-[var(--state-pos)]">
-                64% OUTPERFORM (4W)
+                Buy · 64% odds
               </span>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
               <strong className="font-medium text-[var(--text-primary)]">
                 Why compare to Nifty 50?
               </strong>{' '}
-              Nifty 50 represents India&apos;s top 50 blue-chip stocks. Picking a single stock only
-              makes sense if it has a verified edge over just holding the index.
+              Nifty 50 tracks India&apos;s top 50 companies. Picking a single stock only makes sense
+              if it can beat buying the whole index.
             </p>
           </div>
         </div>
       </section>
 
-      {/* SECTION 2: Scroll-Driven 4-Stage Courtroom Timeline */}
+      {/* Scroll-Driven 4-Step Story */}
       <section className="mt-24 sm:mt-28">
         <div className="flex flex-wrap items-end justify-between gap-3 hairline-b pb-4">
           <div>
-            <div className="font-mono-num text-xs uppercase tracking-wider text-[var(--text-muted)]">
-              Step-by-Step Workflow
+            <div className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              How It Works
             </div>
             <h2 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)] sm:text-3xl">
-              What happens the moment you pick a stock
+              Four simple steps from question to clear answer
             </h2>
           </div>
-          <span className="font-mono-num text-xs text-[var(--text-muted)]">
-            SCROLL TO TRACE THE AUDIT
-          </span>
+          <span className="text-xs text-[var(--text-muted)]">Scroll to follow</span>
         </div>
 
         <div className="story-stages-wrap relative mt-10 pl-8 sm:pl-12">
-          {/* Background hairline rail + GSAP scroll-scrubbed progress fill */}
           <div
             aria-hidden="true"
             className="absolute top-2 bottom-2 left-3 w-px bg-[var(--border)] sm:left-4"
@@ -336,15 +321,13 @@ export function LandingPage({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <span className="font-mono-num text-xs font-medium text-[var(--text-primary)]">
-                      STAGE {stage.step}
+                      Step {stage.step}
                     </span>
-                    <span className="chip bg-[var(--bg-subtle)] px-2 py-0.5 font-mono-num text-[11px] text-[var(--text-muted)]">
+                    <span className="chip bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-muted)]">
                       {stage.tag}
                     </span>
                   </div>
-                  <span className="font-mono-num text-xs text-[var(--text-muted)]">
-                    {stage.sampleBadge}
-                  </span>
+                  <span className="text-xs text-[var(--text-muted)]">{stage.sampleBadge}</span>
                 </div>
 
                 <h3 className="mt-3 text-lg font-medium text-[var(--text-primary)] sm:text-xl">
@@ -357,7 +340,7 @@ export function LandingPage({
                   </p>
                   <div className="subtle-card p-3.5 text-xs leading-relaxed text-[var(--text-muted)]">
                     <span className="block font-medium text-[var(--text-primary)]">
-                      Why this protects you
+                      Why it matters
                     </span>
                     <span className="mt-1 block">{stage.whyItMatters}</span>
                   </div>
@@ -368,14 +351,11 @@ export function LandingPage({
         </div>
       </section>
 
-      {/* SECTION 3: Why VERITAS vs. Generic Stock Tips */}
+      {/* Comparison */}
       <section className="mt-24">
         <div className="hairline-b pb-4">
-          <div className="font-mono-num text-xs uppercase tracking-wider text-[var(--text-muted)]">
-            Built Against Real Failures
-          </div>
-          <h2 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)] sm:text-3xl">
-            Generic AI chatbots vs. VERITAS Desk
+          <h2 className="text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)] sm:text-3xl">
+            Social stock tips vs. VERITAS
           </h2>
         </div>
 
@@ -383,39 +363,36 @@ export function LandingPage({
           <div className="scroll-reveal-tile surface-card p-6 will-change-transform">
             <div className="flex items-center gap-2 text-sm font-medium text-[var(--state-neg)]">
               <XCircle className="h-4 w-4" strokeWidth={1.75} />
-              <span>Typical Stock Chatbot / Social Tip</span>
+              <span>Typical Stock Tips</span>
             </div>
             <ul className="mt-4 space-y-2.5 text-sm text-[var(--text-muted)]">
-              <li>• Invents confident price targets without showing where numbers came from.</li>
-              <li>• Falls for unverified Telegram/WhatsApp fraud rumours and hype headlines.</li>
-              <li>• Can be hijacked by hidden prompt injections inside articles.</li>
-              <li>• Never refuses a bad trade or caps how much capital you risk on one stock.</li>
+              <li>• Makes bold claims without showing where numbers came from.</li>
+              <li>• Falls for unverified chat rumours and hype headlines.</li>
+              <li>• Can be tricked by misleading or biased articles.</li>
+              <li>• Never warns you to stay in cash or limit your bet size.</li>
             </ul>
           </div>
 
           <div className="scroll-reveal-tile surface-card p-6 will-change-transform">
             <div className="flex items-center gap-2 text-sm font-medium text-[var(--state-pos)]">
               <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
-              <span>VERITAS Audited Research Desk</span>
+              <span>VERITAS</span>
             </div>
             <ul className="mt-4 space-y-2.5 text-sm text-[var(--text-primary)]">
-              <li>• Every claim maps to a clickable source ID or deterministic Python math.</li>
-              <li>• Quarantine flags and Red-Team cross-examination strike out weak rumours.</li>
-              <li>• Untrusted news is isolated from AI system instructions automatically.</li>
-              <li>• Enforces 20% single-stock, 35% sector, and 10% drawdown caps—or NO_TRADE.</li>
+              <li>• Every claim clicks straight through to its exact source passage.</li>
+              <li>• Ignores unverified rumours and shows why they were skipped.</li>
+              <li>• Blocks articles that try to manipulate the final verdict.</li>
+              <li>• Enforces hard practice safety caps and skips weak setups.</li>
             </ul>
           </div>
         </div>
       </section>
 
-      {/* SECTION 4: What You Can Do Inside the App */}
+      {/* Three Things You Can Do */}
       <section className="mt-24">
         <div className="hairline-b pb-4">
-          <div className="font-mono-num text-xs uppercase tracking-wider text-[var(--text-muted)]">
-            Start in 60 Seconds
-          </div>
-          <h2 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)] sm:text-3xl">
-            Three things you can do inside VERITAS
+          <h2 className="text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)] sm:text-3xl">
+            Start in 60 seconds
           </h2>
         </div>
 
@@ -428,7 +405,7 @@ export function LandingPage({
               <div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono-num text-xs text-[var(--text-muted)]">
-                    FLOW {mode.number}
+                    {mode.number}
                   </span>
                   {mode.action === 'research' && (
                     <Scale className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
@@ -464,16 +441,16 @@ export function LandingPage({
         </div>
       </section>
 
-      {/* SECTION 5: Final Call to Action + Mandatory Disclosures */}
+      {/* Bottom CTA */}
       <section className="scroll-reveal-tile mt-20 surface-card p-6 sm:p-8 will-change-transform">
         <div className="flex flex-wrap items-center justify-between gap-6">
           <div className="max-w-xl">
             <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
               <ShieldCheck className="h-4 w-4 text-[var(--state-pos)]" strokeWidth={1.75} />
-              <span>Ready to inspect a stock?</span>
+              <span>Ready to check a company?</span>
             </div>
             <h2 className="mt-2 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
-              Pick an NSE company and watch the committee debate live.
+              Pick an Indian stock and read the full breakdown.
             </h2>
           </div>
           <button
@@ -481,18 +458,14 @@ export function LandingPage({
             onClick={onLaunchDashboard}
             className="btn-cta inline-flex items-center gap-2 px-5 py-2.5 text-sm"
           >
-            <span>Open Research Desk</span>
+            <span>Research a Stock</span>
             <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
       </section>
 
       <footer className="mt-14 hairline-t pt-6 text-xs leading-relaxed text-[var(--text-muted)]">
-        <p>
-          Educational research only — VERITAS is not SEBI-registered and does not provide
-          investment advice. No promised or guaranteed returns. Paper trading simulation only; no
-          live brokerage orders or real money are executed.
-        </p>
+        <p>For learning only — uses practice money, not financial advice.</p>
       </footer>
     </div>
   )

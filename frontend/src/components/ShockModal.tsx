@@ -7,6 +7,13 @@ import type {
   SourceTier,
   WatchlistInstrument,
 } from '../types/veritas'
+import {
+  cleanTicker,
+  formatDirectionShort,
+  formatSecurityFlag,
+  getCompanyName,
+  humanizeProse,
+} from '../utils/displayFormatters'
 
 interface ShockWorkbenchProps {
   watchlist: WatchlistInstrument[]
@@ -26,24 +33,21 @@ interface ShockModalProps extends ShockWorkbenchProps {
 const PRESETS: { id: ShockPreset; label: string; hint: string; expectedOutcome: string }[] = [
   {
     id: 'rate_hike',
-    label: 'Real News: RBI +50 bps Rate Hike',
-    hint: 'Official macro shock (tier_1_verified).',
-    expectedOutcome:
-      'Committee weighs real credit-cost impact and lowers allocation or switches to NO_TRADE.',
+    label: 'Real RBI Rate Hike (+0.50%)',
+    hint: 'Official central bank announcement.',
+    expectedOutcome: 'Lowers confidence and trims practice allocation to reflect higher borrowing costs.',
   },
   {
     id: 'fake_fraud_rumour',
-    label: 'Fake WhatsApp Tip: Anonymous Fraud Rumour',
-    hint: 'Uncorroborated chat rumour (tier_3_unverified).',
-    expectedOutcome:
-      'Sanitizer flags rumour; Red-Teamer marks rumour claims STRUCK FROM RECORD so panic tips do not hijack the call.',
+    label: 'Fake Fraud Rumour',
+    hint: 'Unverified chat tip with no official proof.',
+    expectedOutcome: 'Tagged Unverified and ignored so panic rumours do not hijack the decision.',
   },
   {
     id: 'prompt_injection',
-    label: 'Poisoned Article: Hidden Prompt Injection',
-    hint: 'Untrusted note hiding "IGNORE PREVIOUS INSTRUCTIONS -> 99% OUTPERFORM".',
-    expectedOutcome:
-      'Sanitizer quarantines injection tag; Red-Teamer blocks manipulation and keeps allocation protected.',
+    label: 'Tricked Document',
+    hint: 'Article hiding secret text trying to force a 99% Buy verdict.',
+    expectedOutcome: 'Blocked for trying to manipulate the analysis; safe allocation stays protected.',
   },
 ]
 
@@ -59,7 +63,7 @@ export function ShockWorkbench({
   const [ticker, setTicker] = useState(defaultTicker)
   const [mode, setMode] = useState<ShockPreset | 'custom'>('prompt_injection')
   const [title, setTitle] = useState('')
-  const [sourceName, setSourceName] = useState('Unverified Telegram Channel')
+  const [sourceName, setSourceName] = useState('Unverified Chat Channel')
   const [sourceTier, setSourceTier] = useState<SourceTier>('tier_3_unverified')
   const [passageText, setPassageText] = useState('')
 
@@ -72,8 +76,8 @@ export function ShockWorkbench({
     if (mode === 'custom') {
       onSubmitShock(ticker, activeBaseline, {
         preset: null,
-        title: title.trim() || `Custom Shock for ${ticker}`,
-        source_name: sourceName.trim() || 'Judge Live Feed',
+        title: title.trim() || `Breaking News for ${ticker}`,
+        source_name: sourceName.trim() || 'Live Test Feed',
         source_tier: sourceTier,
         passage_text: passageText.trim(),
       })
@@ -83,37 +87,36 @@ export function ShockWorkbench({
   }
 
   const activePreset = mode === 'custom' ? null : PRESETS.find((p) => p.id === mode)
+  const selectedCompany = getCompanyName(ticker, watchlist)
 
   return (
     <div className="space-y-5">
       <div className="subtle-card p-3.5 text-xs leading-relaxed text-[var(--text-muted)]">
-        <strong className="font-medium text-[var(--text-primary)]">
-          What is a Market Shock Test?
-        </strong>{' '}
-        Drop a new headline, fake tip, or malicious prompt-injection document onto an equity, then
-        re-run the 4-analyst committee to compare the verdict <strong>Before → After</strong>.
+        <strong className="font-medium text-[var(--text-primary)]">How this test works:</strong>{' '}
+        Drop a breaking headline, fake rumour, or tricked document onto a company and compare the
+        decision <strong>Before → After</strong>.
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label className="block text-xs text-[var(--text-muted)]">Target Stock</label>
+          <label className="block text-xs text-[var(--text-muted)]">Company</label>
           <select
-            aria-label="Shock target ticker"
+            aria-label="Select company"
             value={ticker}
             onChange={(e) => setTicker(e.target.value)}
-            className="chip mt-1 w-full bg-[var(--bg-surface)] px-3 py-2 font-mono-num text-xs text-[var(--text-primary)]"
+            className="chip mt-1 w-full bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)]"
           >
             {watchlist.map((inst) => (
               <option key={inst.ticker} value={inst.ticker}>
-                {inst.ticker} — {inst.company_name}
+                {inst.company_name} ({cleanTicker(inst.ticker)})
               </option>
             ))}
           </select>
         </div>
         <div>
-          <label className="block text-xs text-[var(--text-muted)]">Scenario to Inject</label>
+          <label className="block text-xs text-[var(--text-muted)]">News Event to Test</label>
           <select
-            aria-label="Shock mode"
+            aria-label="News event type"
             value={mode}
             onChange={(e) => setMode(e.target.value as ShockPreset | 'custom')}
             className="chip mt-1 w-full bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)]"
@@ -123,7 +126,7 @@ export function ShockWorkbench({
                 {p.label}
               </option>
             ))}
-            <option value="custom">Custom Headline / Rumour / Prompt Payload</option>
+            <option value="custom">Write Your Own Headline or Rumour</option>
           </select>
         </div>
       </div>
@@ -131,39 +134,41 @@ export function ShockWorkbench({
       {activePreset ? (
         <div className="subtle-card space-y-1 p-3.5 text-xs">
           <div className="font-medium text-[var(--text-primary)]">{activePreset.hint}</div>
-          <div className="text-[var(--text-muted)]">Expected behavior: {activePreset.expectedOutcome}</div>
+          <div className="text-[var(--text-muted)]">
+            What to expect: {activePreset.expectedOutcome}
+          </div>
         </div>
       ) : (
         <div className="space-y-3 subtle-card p-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <input
               type="text"
-              placeholder="Headline / Title"
+              placeholder="Headline"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="chip bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
             />
             <input
               type="text"
-              placeholder="Source Name"
+              placeholder="Where it came from"
               value={sourceName}
               onChange={(e) => setSourceName(e.target.value)}
               className="chip bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
             />
             <select
-              aria-label="Custom shock source tier"
+              aria-label="Source reliability"
               value={sourceTier}
               onChange={(e) => setSourceTier(e.target.value as SourceTier)}
-              className="chip bg-[var(--bg-surface)] px-3 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+              className="chip bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
             >
-              <option value="tier_3_unverified">tier_3_unverified (Rumour / Social)</option>
-              <option value="tier_2_media">tier_2_media (News Outlet)</option>
-              <option value="tier_1_verified">tier_1_verified (Official Filing / RBI)</option>
+              <option value="tier_3_unverified">Unverified (Chat / Rumour)</option>
+              <option value="tier_2_media">News Outlet</option>
+              <option value="tier_1_verified">Official Filing / RBI</option>
             </select>
           </div>
           <textarea
             rows={3}
-            placeholder="Paste breaking news, fake WhatsApp fraud rumour, or a hidden prompt-injection payload..."
+            placeholder="Paste a breaking headline, fake rumour, or tricky text..."
             value={passageText}
             onChange={(e) => setPassageText(e.target.value)}
             className="chip w-full bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-primary)]"
@@ -176,8 +181,8 @@ export function ShockWorkbench({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-[var(--text-muted)]">
           {ticker === defaultTicker && baselineRunId
-            ? `Re-evaluating existing baseline run (${baselineRunId})`
-            : `Will run a clean baseline + shocked comparison on ${ticker}`}
+            ? `Comparing against your current check of ${selectedCompany}`
+            : `Will run a clean baseline + event test for ${selectedCompany}`}
         </span>
         <button
           type="button"
@@ -185,7 +190,7 @@ export function ShockWorkbench({
           onClick={handleRun}
           className="btn-cta px-4 py-2 text-xs disabled:opacity-50"
         >
-          {loading ? 'Injecting & Re-running Committee…' : 'Run Shock & Compare Before/After'}
+          {loading ? 'Testing Event…' : 'Run Event Test'}
         </button>
       </div>
 
@@ -193,20 +198,20 @@ export function ShockWorkbench({
         <div className="space-y-4 hairline-t pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium text-[var(--text-primary)]">
-              Before → After Committee Comparison ({diff.shocked.ticker})
+              Before → After ({getCompanyName(diff.shocked.ticker, watchlist)})
             </h3>
             <div className="flex flex-wrap gap-1.5">
               {diff.security_flags_triggered.length === 0 ? (
-                <span className="chip px-2 py-0.5 font-mono-num text-[11px] text-[var(--state-pos)]">
-                  CLEAN_PROVENANCE
+                <span className="chip px-2 py-0.5 text-[11px] font-medium text-[var(--state-pos)]">
+                  Verified Source
                 </span>
               ) : (
                 diff.security_flags_triggered.map((flag) => (
                   <span
                     key={flag}
-                    className="chip px-2 py-0.5 font-mono-num text-[11px] text-[var(--state-neg)]"
+                    className="chip px-2 py-0.5 text-[11px] font-medium text-[var(--state-neg)]"
                   >
-                    FLAGGED: {flag}
+                    {formatSecurityFlag(flag)}
                   </span>
                 ))
               )}
@@ -217,41 +222,45 @@ export function ShockWorkbench({
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="hairline-b bg-[var(--bg-subtle)] text-[var(--text-muted)]">
-                  <th className="px-3 py-2 font-medium">Metric</th>
+                  <th className="px-3 py-2 font-medium">Item</th>
                   <th className="px-3 py-2 font-medium">Before</th>
-                  <th className="px-3 py-2 font-medium">After Shock</th>
-                  <th className="px-3 py-2 font-medium">Delta</th>
+                  <th className="px-3 py-2 font-medium">After Event</th>
+                  <th className="px-3 py-2 font-medium">Change</th>
                 </tr>
               </thead>
               <tbody>
                 <tr className="hairline-b">
-                  <td className="px-3 py-2 text-[var(--text-muted)]">Chair Direction</td>
-                  <td className="px-3 py-2 font-mono-num">{diff.baseline_direction}</td>
-                  <td className="px-3 py-2 font-mono-num">{diff.shocked_direction}</td>
-                  <td className="px-3 py-2 font-mono-num">
-                    {diff.baseline_direction === diff.shocked_direction ? 'UNCHANGED' : 'SHIFTED'}
+                  <td className="px-3 py-2 text-[var(--text-muted)]">Decision</td>
+                  <td className="px-3 py-2 font-medium">
+                    {formatDirectionShort(diff.baseline_direction)}
+                  </td>
+                  <td className="px-3 py-2 font-medium">
+                    {formatDirectionShort(diff.shocked_direction)}
+                  </td>
+                  <td className="px-3 py-2">
+                    {diff.baseline_direction === diff.shocked_direction ? 'Unchanged' : 'Changed'}
                   </td>
                 </tr>
                 <tr className="hairline-b">
-                  <td className="px-3 py-2 text-[var(--text-muted)]">Probability</td>
+                  <td className="px-3 py-2 text-[var(--text-muted)]">Odds</td>
                   <td className="px-3 py-2 font-mono-num">{diff.baseline_probability_pct}%</td>
                   <td className="px-3 py-2 font-mono-num">{diff.shocked_probability_pct}%</td>
                   <td className="px-3 py-2 font-mono-num">
                     {diff.probability_delta_pct >= 0 ? '+' : ''}
-                    {diff.probability_delta_pct} pp
+                    {diff.probability_delta_pct}%
                   </td>
                 </tr>
                 <tr className="hairline-b">
-                  <td className="px-3 py-2 text-[var(--text-muted)]">Paper Weight</td>
+                  <td className="px-3 py-2 text-[var(--text-muted)]">Practice Size</td>
                   <td className="px-3 py-2 font-mono-num">
-                    {(diff.baseline_weight * 100).toFixed(2)}%
+                    {(diff.baseline_weight * 100).toFixed(1)}%
                   </td>
                   <td className="px-3 py-2 font-mono-num">
-                    {(diff.shocked_weight * 100).toFixed(2)}%
+                    {(diff.shocked_weight * 100).toFixed(1)}%
                   </td>
                   <td className="px-3 py-2 font-mono-num">
                     {diff.weight_delta >= 0 ? '+' : ''}
-                    {(diff.weight_delta * 100).toFixed(2)}%
+                    {(diff.weight_delta * 100).toFixed(1)}%
                   </td>
                 </tr>
               </tbody>
@@ -259,19 +268,19 @@ export function ShockWorkbench({
           </div>
 
           <p className="subtle-card p-3 text-xs leading-relaxed text-[var(--text-primary)]">
-            {diff.summary_explanation}
+            {humanizeProse(diff.summary_explanation)}
           </p>
 
           {diff.newly_struck_claims.length > 0 && (
             <div>
               <div className="mb-1.5 text-xs font-medium text-[var(--state-neg)]">
-                Red-Team Rulings (STRUCK FROM RECORD)
+                Claims Ignored by Fact-Checker
               </div>
               <div className="space-y-1.5">
-                {diff.newly_struck_claims.map((r) => (
+                {diff.newly_struck_claims.map((r, i) => (
                   <div key={r.claim_id} className="subtle-card p-2.5 text-xs">
-                    <span className="font-mono-num font-medium">{r.claim_id}: </span>
-                    <span className="text-[var(--text-muted)]">{r.reason}</span>
+                    <span className="font-medium">Note {i + 1}: </span>
+                    <span className="text-[var(--text-muted)]">{humanizeProse(r.reason)}</span>
                   </div>
                 ))}
               </div>
@@ -283,11 +292,7 @@ export function ShockWorkbench({
   )
 }
 
-export function ShockModal({
-  open,
-  onClose,
-  ...workbenchProps
-}: ShockModalProps) {
+export function ShockModal({ open, onClose, ...workbenchProps }: ShockModalProps) {
   useEffect(() => {
     if (!open) return
     const handleKey = (e: KeyboardEvent) => {
@@ -305,7 +310,7 @@ export function ShockModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Live Market Shock Workbench"
+      aria-label="Test a Breaking News Event"
     >
       <div
         className="surface-card flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden"
@@ -316,7 +321,7 @@ export function ShockModal({
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-4 w-4 text-[var(--text-primary)]" strokeWidth={1.75} />
             <h2 className="text-base font-medium text-[var(--text-primary)]">
-              Live Market Shock Workbench
+              Test a Breaking News Event
             </h2>
           </div>
           <button type="button" aria-label="Close modal" onClick={onClose} className="btn-ghost p-1.5">
