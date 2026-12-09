@@ -12,7 +12,7 @@
   - **Files:** `pyproject.toml`, `src/veritas/config.py`, `src/veritas/*/__init__.py`
   - **Verify:** `uv sync && uv run python -c "from veritas.config import get_settings; print(get_settings().max_single_position_weight)"`
 
-- [ ] **Task 1.2: Canonical Pydantic v2 schemas (`QuantSnapshot`, `EvidenceChunk`, Debate, Portfolio, Diff)**
+- [x] **Task 1.2: Canonical Pydantic v2 schemas (`QuantSnapshot`, `EvidenceChunk`, Debate, Portfolio, Diff)**
   - **Description:** Define strict typed schemas for `QuantSnapshot` (`PriceMetrics`, `Fundamentals`), `EvidenceChunk` (`SourceTier`, `SecurityFlag`), 4-agent structured outputs (`CatalystBrief`, `ForensicBrief`, `RedTeamAudit` with `SURVIVED`/`STRUCK_FROM_RECORD`, `ChairThesis`), `CitationVerificationReport`, `PaperAllocation`, `StressTestResult`, `ResearchRunResult`, and `ShockDiffResult`.
   - **Acceptance:** Schemas enforce exact field names and enum constraints from `AGENTS.md` and serialize cleanly to JSON.
   - **Files:** `src/veritas/schemas/market.py`, `src/veritas/schemas/evidence.py`, `src/veritas/schemas/debate.py`, `src/veritas/schemas/portfolio.py`, `tests/test_schemas.py`
