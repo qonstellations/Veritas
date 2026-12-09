@@ -37,20 +37,20 @@
 
 ## Phase 2: Evidence Store, Temporal Filtering & Security Sanitizer
 
-- [ ] **Task 2.1: Multi-source news/RSS/filing ingestion, source-tier allowlist & dated historical seed pack**
+- [x] **Task 2.1: Multi-source news/RSS/filing ingestion, source-tier allowlist & dated historical seed pack**
   - **Description:** Create curated quarterly filing excerpts (`tier_1_verified`) in `data/filings/` and dated historical news seed pack in `data/historical_news/` for all 10 watchlist tickers; implement multi-source news ingestion combining Upstox `NewsApi.get_news(category="instrument_keys")` + `FundamentalsApi.get_corporate_actions`, Google News India RSS (`feedparser`, per-ticker + date-bounded), direct Indian financial/macro RSS (Economic Times, Livemint, RBI Press Releases), and `yfinance` `Ticker.news` fallback (summaries/headlines only, no external HTML scraping), with domain-based `source_tier` allowlist classification (`tier_1_verified` | `tier_2_media` | `tier_3_unverified`), 30-min SQLite TTL cache, deduplication, and strict `published_at <= as_of` filtering.
   - **Acceptance:** Every `EvidenceChunk` has deterministic `chunk_id`, allowlist-verified `source_tier`, clean summary/filing text, and strict temporal cutoff (`published_at <= as_of`).
   - **Files:** `data/filings/*.json`, `data/historical_news/*.json`, `src/veritas/data/news_sources.py`, `src/veritas/data/evidence.py`, `tests/test_evidence.py`
   - **Verify:** `uv run pytest tests/test_evidence.py`
 
-- [ ] **Task 2.2: Prompt-injection sanitizer, rumour detector & untrusted-data isolation**
+- [x] **Task 2.2: Prompt-injection sanitizer, rumour detector & untrusted-data isolation**
   - **Description:** Implement deterministic security scanner tagging `prompt_injection_suspected` (instruction overrides, role switching, hidden markdown/HTML instructions, zero-width unicode, forced probability/allocation commands) and `unverified_rumour` (`tier_3_unverified` without `tier_1_verified`/`tier_2_media` corroboration or hype/anonymous-tip markers), plus XML data-fence formatting for agent prompts.
   - **Acceptance:** Correctly flags injected shocks and single-source rumours while leaving clean Tier-1/Tier-2 financial filings unflagged; neutralizes raw directive tokens inside isolated wrappers.
   - **Files:** `src/veritas/security/sanitizer.py`, `tests/test_sanitizer.py`
   - **Verify:** `uv run pytest tests/test_sanitizer.py`
 
 ### Checkpoint: Phase 2
-- [ ] All Phase 1–2 tests pass (`uv run pytest tests/test_schemas.py tests/test_market_data.py tests/test_quant.py tests/test_evidence.py tests/test_sanitizer.py`).
+- [x] All Phase 1–2 tests pass (`uv run pytest tests/test_schemas.py tests/test_market_data.py tests/test_quant.py tests/test_evidence.py tests/test_sanitizer.py`).
 
 ---
 
