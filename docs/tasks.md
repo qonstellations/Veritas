@@ -6,7 +6,7 @@
 
 ## Phase 1: Foundation, Canonical Schemas & Deterministic Quant Core
 
-- [ ] **Task 1.1: Package dependencies, settings, and project scaffold**
+- [x] **Task 1.1: Package dependencies, settings, and project scaffold**
   - **Description:** Configure `pyproject.toml` dependencies (`fastapi`, `uvicorn`, `pydantic>=2`, `pydantic-settings`, `openai`, `yfinance`, `httpx`, `python-dotenv`, `pytest`, `ruff`, dev tools) while keeping existing `upstox-python-sdk` and `feedparser`, create `src/veritas/config.py`, and initialize package directories (`schemas/`, `data/`, `security/`, `agents/`, `portfolio/`, `api/`, `tests/`).
   - **Acceptance:** Settings load `UPSTOX_ACCESS_TOKEN`, `GROQ_API_KEY`, model names, cache TTLs, and portfolio risk constants from env with safe defaults and never log secrets.
   - **Files:** `pyproject.toml`, `src/veritas/config.py`, `src/veritas/*/__init__.py`
