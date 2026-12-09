@@ -46,7 +46,11 @@ VERITAS is an educational, read-only Indian-equity (NSE) investment research and
   - `NewsApi.get_news` strictly with `category="instrument_keys"` (never `positions` or `holdings`).
   - `MarketHolidaysAndTimingsApi`, and read-only `OptionsApi` / `MarketApi` market-level analytics if needed.
 - **Forbidden Upstox APIs:** `OrderApi`, `OrderApiV3`, `PortfolioApi`, `PostTradeApi`, `UserApi.update_kill_switch`, `WebsocketApi`, `ChargeApi`, `UsStocks*`.
-- **Caching & Resilience:** Cache API/RSS responses locally with explicit TTLs (short ~5–15 min for quotes; ~24h for daily candles/fundamentals) to respect rate limits. When `UPSTOX_ACCESS_TOKEN` is missing, expired (`401`), or rate-limited (`429`), automatically fall back to local cached snapshots and `yfinance` (NSE `.NS` tickers), tagging `QuantSnapshot.source` truthfully (`upstox`, `yfinance`, or `cache`).
+- **Caching, Batching & Rate-Limit Efficiency (per `.agents/skills/upstox`):**
+  - Reuse a single configured `upstox_client.ApiClient` instance (following `.agents/skills/upstox/scripts/upstox_helpers.py` `get_client()` / `unwrap()` patterns) rather than reconstructing clients per call.
+  - **Batch comma-separated `instrument_key`s** whenever fetching quotes (`MarketQuoteV3Api.get_ltp`, `get_market_quote_ohlc`, `get_full_market_quote_v3` — up to 500 keys per request) or instrument news (`NewsApi.get_news(category="instrument_keys", ...)`), and check `MarketHolidaysAndTimingsApi.get_market_status(exchange="NSE")` to avoid redundant quote refreshes when NSE is closed.
+  - Respect Upstox standard rate limits (`50/sec`, `500/min`, `2000/30min`) with local SQLite TTL caching (`~5–15 min` quotes, `24h` daily candles/fundamentals), exponential backoff on `429` (`UDAPI10005`), and immediate cooldown + fallback on `401` (`UDAPI100050`).
+  - When `UPSTOX_ACCESS_TOKEN` is missing, expired (`401`), or rate-limited (`429`), automatically fall back to local cached snapshots and `yfinance` (NSE `.NS` tickers), tagging `QuantSnapshot.source` truthfully (`upstox`, `yfinance`, or `cache`).
 
 ## 5. Skill Router & Boundaries
 
