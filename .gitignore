@@ -22,6 +22,7 @@ config.json
 # Frontend build & dependencies
 frontend/node_modules/
 frontend/dist/
+*.tsbuildinfo
 
 # OS / editor artifacts
 .DS_Store

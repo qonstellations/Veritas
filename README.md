@@ -52,9 +52,9 @@ cd frontend && npm install && npm run build && cd ..
 
 ### Run Locally
 ```bash
-uv run uvicorn veritas.api.app:app --host 0.0.0.0 --port 8000
+uv run uvicorn veritas.api.app:app --host 127.0.0.1 --port 8080
 ```
-Open `http://127.0.0.1:8000` (Landing overview) or `http://127.0.0.1:8000/dashboard` (Research & Simulations terminal).
+Open `http://127.0.0.1:8080` (Landing overview) or `http://127.0.0.1:8080/dashboard` (Research & Simulations terminal).
 
 ### Test & Lint
 ```bash

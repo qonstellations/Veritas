@@ -8,12 +8,15 @@ from pathlib import Path
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_ENV_FILE = _REPO_ROOT / ".env"
+
 
 class Settings(BaseSettings):
     """Typed environment settings with secret redaction and deterministic risk limits."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_DEFAULT_ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )

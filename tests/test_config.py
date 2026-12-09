@@ -29,3 +29,11 @@ def test_get_settings_returns_settings_instance() -> None:
     settings = get_settings()
     assert isinstance(settings, Settings)
     assert settings.paper_capital_inr == 1_000_000.0
+
+
+def test_settings_resolves_repo_env_file_from_any_cwd(monkeypatch, tmp_path) -> None:
+    """Settings points at the absolute repo-root .env regardless of cwd."""
+    monkeypatch.chdir(tmp_path)
+    env_file = Settings.model_config.get("env_file")
+    assert env_file is not None
+    assert str(env_file).endswith("Veritas/.env")
