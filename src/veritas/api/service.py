@@ -277,6 +277,11 @@ class VeritasService:
         as_of: date | None = None,
         horizon_weeks: int = 4,
         current_drawdown_pct: float = 0.0,
+        paper_capital_inr: float | None = None,
+        max_single_position_weight: float | None = None,
+        max_sector_weight: float | None = None,
+        max_drawdown_limit: float | None = None,
+        min_conviction_for_trade: int | None = None,
     ) -> PaperAllocation:
         """Research selected tickers and build a cap-enforced multi-stock paper portfolio."""
         target_tickers = (
@@ -285,6 +290,20 @@ class VeritasService:
             else [inst.ticker for inst in list_watchlist()]
         )
         effective_as_of = as_of or date.today()
+        settings_updates: dict[str, object] = {}
+        if paper_capital_inr is not None:
+            settings_updates["paper_capital_inr"] = paper_capital_inr
+        if max_single_position_weight is not None:
+            settings_updates["max_single_position_weight"] = max_single_position_weight
+        if max_sector_weight is not None:
+            settings_updates["max_sector_weight"] = max_sector_weight
+        if max_drawdown_limit is not None:
+            settings_updates["max_drawdown_circuit_breaker"] = max_drawdown_limit
+        if min_conviction_for_trade is not None:
+            settings_updates["min_conviction_for_trade"] = min_conviction_for_trade
+        effective_settings = (
+            self.settings.model_copy(update=settings_updates) if settings_updates else self.settings
+        )
 
         candidates: list[PortfolioCandidate] = []
         for sym in target_tickers:
@@ -306,7 +325,7 @@ class VeritasService:
 
         return rebalance_portfolio(
             candidates,
-            settings=self.settings,
+            settings=effective_settings,
             current_drawdown_pct=current_drawdown_pct,
         )
 
@@ -317,6 +336,7 @@ class VeritasService:
         start_date: date,
         end_date: date,
         step_days: int = 7,
+        initial_capital_inr: float | None = None,
     ) -> SimulationResult:
         """Run deterministic point-in-time historical simulation over [start_date, end_date]."""
         return run_point_in_time_simulation(
@@ -326,5 +346,5 @@ class VeritasService:
             market_data_service=self.market_data,
             evidence_store=self.evidence_store,
             step_days=step_days,
-            initial_capital_inr=self.settings.paper_capital_inr,
+            initial_capital_inr=initial_capital_inr or self.settings.paper_capital_inr,
         )

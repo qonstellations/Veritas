@@ -167,11 +167,15 @@ COMPANY_DESCRIPTIONS: dict[str, str] = {
 
 
 def get_company_logo_url(ticker: str) -> str | None:
-    """Return a clean company favicon/logo URL for curated watchlist equities."""
-    domain = COMPANY_DOMAINS.get(ticker.strip().upper().removesuffix(".NS"))
-    if not domain:
+    """Return a crisp high-resolution company logo PNG URL for NSE equities."""
+    clean_symbol = ticker.strip().upper().removesuffix(".NS")
+    if not clean_symbol:
         return None
-    return f"https://www.google.com/s2/favicons?domain={domain}&sz=128"
+    if "|" in clean_symbol:
+        clean_symbol = clean_symbol.split("|")[-1].strip()
+    if not clean_symbol.isalnum():
+        return None
+    return f"https://assets-netstorage.groww.in/stock-assets/logos2/{clean_symbol}.png"
 
 
 def get_company_description(ticker: str) -> str | None:

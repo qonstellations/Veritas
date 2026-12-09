@@ -186,7 +186,7 @@ def test_health_watchlist_and_search_do_not_leak_secrets(tmp_path: Path) -> None
     assert ov["last_price"] is not None
     assert ov["pe_ratio"] == 18.77
     assert ov["company_description"]
-    assert ov["logo_url"] == "https://www.google.com/s2/favicons?domain=ril.com&sz=128"
+    assert ov["logo_url"] == "https://assets-netstorage.groww.in/stock-assets/logos2/RELIANCE.png"
 
 
 def test_research_run_and_live_shock_diffs(tmp_path: Path) -> None:

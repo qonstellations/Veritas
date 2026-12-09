@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 from veritas.agents.llm import LLMConfigurationError, LLMInvocationError
 from veritas.api.service import HealthStatus, VeritasService
 from veritas.data.market_data import MarketDataUnavailableError
+from veritas.data.shock_parser import ShockParseResult, parse_shock_source
 from veritas.schemas.evidence import ShockInput
 from veritas.schemas.market import StockOverview, WatchlistInstrument
 from veritas.schemas.portfolio import (
@@ -48,6 +50,16 @@ class ShockRunRequest(BaseModel):
     shock: ShockInput
 
 
+class ShockParseRequest(BaseModel):
+    """Request body for parsing a link, uploaded document, or text into a draft Market Shock."""
+
+    mode: Literal["url", "document", "text"]
+    url: str | None = Field(default=None, max_length=2000)
+    filename: str | None = Field(default=None, max_length=255)
+    content_base64: str | None = Field(default=None, max_length=8_000_000)
+    text: str | None = Field(default=None, max_length=100_000)
+
+
 class PortfolioRebalanceRequest(BaseModel):
     """Request body for multi-ticker risk-bounded paper portfolio allocation."""
 
@@ -55,6 +67,11 @@ class PortfolioRebalanceRequest(BaseModel):
     as_of: date | None = None
     horizon_weeks: int = Field(default=4, ge=1, le=52)
     current_drawdown_pct: float = Field(default=0.0, ge=0.0, le=1.0)
+    paper_capital_inr: float | None = Field(default=None, ge=10_000.0, le=100_000_000.0)
+    max_single_position_weight: float | None = Field(default=None, ge=0.05, le=0.50)
+    max_sector_weight: float | None = Field(default=None, ge=0.10, le=0.80)
+    max_drawdown_limit: float | None = Field(default=None, ge=0.02, le=0.40)
+    min_conviction_for_trade: int | None = Field(default=None, ge=45, le=85)
 
 
 class SimulationRunRequest(BaseModel):
@@ -64,6 +81,7 @@ class SimulationRunRequest(BaseModel):
     start_date: date
     end_date: date
     step_days: int = Field(default=7, ge=1, le=30)
+    initial_capital_inr: float | None = Field(default=None, ge=10_000.0, le=100_000_000.0)
 
 
 def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
@@ -155,6 +173,21 @@ def create_app(
         except LLMInvocationError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    @application.post("/api/shock/parse", response_model=ShockParseResult)
+    def post_shock_parse(payload: ShockParseRequest) -> ShockParseResult:
+        try:
+            return parse_shock_source(
+                mode=payload.mode,
+                url=payload.url,
+                filename=payload.filename,
+                content_base64=payload.content_base64,
+                text=payload.text,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except httpx.HTTPError as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to fetch link: {exc}") from exc
+
     @application.post("/api/research/shock", response_model=ShockDiffResult)
     def post_research_shock(payload: ShockRunRequest) -> ShockDiffResult:
         try:
@@ -185,6 +218,11 @@ def create_app(
                 as_of=payload.as_of,
                 horizon_weeks=payload.horizon_weeks,
                 current_drawdown_pct=payload.current_drawdown_pct,
+                paper_capital_inr=payload.paper_capital_inr,
+                max_single_position_weight=payload.max_single_position_weight,
+                max_sector_weight=payload.max_sector_weight,
+                max_drawdown_limit=payload.max_drawdown_limit,
+                min_conviction_for_trade=payload.min_conviction_for_trade,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -203,6 +241,7 @@ def create_app(
                 start_date=payload.start_date,
                 end_date=payload.end_date,
                 step_days=payload.step_days,
+                initial_capital_inr=payload.initial_capital_inr,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

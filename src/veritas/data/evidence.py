@@ -91,7 +91,7 @@ def build_shock_chunk(
         title=title,
         source_name=source_name,
         source_tier=source_tier,
-        url=None,
+        url=shock.url,
         published_at=pub_at,
         ingested_via=f"judge_shock:{preset_tag}",
         passage_text=passage_text,

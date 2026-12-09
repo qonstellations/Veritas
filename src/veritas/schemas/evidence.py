@@ -55,6 +55,7 @@ class ShockInput(BaseModel):
     title: str | None = None
     source_name: str | None = None
     source_tier: SourceTier = "tier_3_unverified"
+    url: str | None = None
     published_at: datetime | None = None
     passage_text: str | None = None
 
