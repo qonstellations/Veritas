@@ -64,3 +64,23 @@ class QuantSnapshot(BaseModel):
     source: MarketDataSource
     price_metrics: PriceMetrics
     fundamentals: Fundamentals = Field(default_factory=Fundamentals)
+
+
+class StockOverview(BaseModel):
+    """Fast single-call company overview for instant header card rendering."""
+
+    ticker: str
+    company_name: str
+    instrument_key: str
+    sector: str
+    last_price: float | None = None
+    previous_close: float | None = None
+    day_change: float | None = None
+    day_change_pct: float | None = None
+    market_cap_inr_cr: float | None = None
+    market_cap_formatted: str | None = None
+    pe_ratio: float | None = None
+    company_description: str | None = None
+    logo_url: str | None = None
+    source: MarketDataSource = "cache"
+    as_of: date

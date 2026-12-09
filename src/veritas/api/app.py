@@ -16,7 +16,7 @@ from veritas.agents.llm import LLMConfigurationError, LLMInvocationError
 from veritas.api.service import HealthStatus, VeritasService
 from veritas.data.market_data import MarketDataUnavailableError
 from veritas.schemas.evidence import ShockInput
-from veritas.schemas.market import WatchlistInstrument
+from veritas.schemas.market import StockOverview, WatchlistInstrument
 from veritas.schemas.portfolio import (
     PaperAllocation,
     ResearchRunResult,
@@ -127,6 +127,15 @@ def create_app(
     @application.get("/api/instruments/search", response_model=list[WatchlistInstrument])
     def search_instruments(q: str = Query(default="", max_length=64)) -> list[WatchlistInstrument]:
         return veritas_service.search_instruments(q)
+
+    @application.get("/api/stocks/{symbol}/overview", response_model=StockOverview)
+    def get_stock_overview(symbol: str, as_of: date | None = None) -> StockOverview:
+        try:
+            return veritas_service.get_stock_overview(symbol, as_of=as_of)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except MarketDataUnavailableError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @application.post("/api/research/run", response_model=ResearchRunResult)
     def post_research_run(payload: ResearchRunRequest) -> ResearchRunResult:

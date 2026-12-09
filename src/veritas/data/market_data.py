@@ -18,6 +18,8 @@ from veritas.data.upstox_client import ReadOnlyUpstoxClient, UpstoxError
 from veritas.data.watchlist import (
     NIFTY50_BENCHMARK,
     build_instrument_for_symbol,
+    get_company_description,
+    get_company_logo_url,
     get_watchlist_instrument,
     instrument_from_search_result,
     is_benchmark_identifier,
@@ -27,6 +29,7 @@ from veritas.schemas.market import (
     CandleBar,
     Fundamentals,
     MarketDataSource,
+    StockOverview,
     WatchlistInstrument,
 )
 
@@ -633,3 +636,152 @@ class MarketDataService:
 
         stale = self.cache.get(cache_key, allow_stale=True)
         return stale if isinstance(stale, dict) else {}
+
+    def fetch_stock_overview(
+        self,
+        symbol: str,
+        *,
+        as_of: date | None = None,
+    ) -> StockOverview:
+        """Fetch profile, live quote, day change, market cap, and P/E in 1 fast cached call."""
+        effective_as_of = as_of or date.today()
+        instrument = self._resolve_instrument(symbol)
+        # Try enriching unknown symbol via Upstox search when live network is enabled
+        if (
+            get_watchlist_instrument(instrument.ticker) is None
+            and self.settings.enable_live_network
+            and self.upstox_client.is_available()
+        ):
+            hits = self.search_nse_instruments(instrument.ticker)
+            exact = next(
+                (h for h in hits if h.ticker.upper() == instrument.ticker.upper()),
+                hits[0] if hits else None,
+            )
+            if exact is not None:
+                instrument = exact
+
+        cache_key = f"overview:{instrument.ticker}:{effective_as_of.isoformat()}"
+        cached = self.cache.get(cache_key, allow_stale=False)
+        if isinstance(cached, dict):
+            try:
+                return StockOverview.model_validate(cached)
+            except Exception:
+                pass
+
+        source: MarketDataSource = "cache"
+        last_price: float | None = None
+        previous_close: float | None = None
+        market_cap_inr_cr: float | None = None
+        market_cap_formatted: str | None = None
+        pe_ratio: float | None = None
+        company_description: str | None = get_company_description(instrument.ticker)
+        sector = instrument.sector
+
+        if self.settings.enable_live_network and self.upstox_client.is_available():
+            try:
+                parallel_data = self.upstox_client.get_stock_overview_parallel(
+                    instrument.instrument_key,
+                    instrument.isin,
+                )
+                profile = parallel_data.get("profile") or {}
+                quote = parallel_data.get("quote") or {}
+                ratios = parallel_data.get("ratios") or {}
+
+                if quote.get("last_price") is not None:
+                    last_price = float(quote["last_price"])
+                    source = "upstox"
+                if quote.get("cp") is not None:
+                    previous_close = float(quote["cp"])
+                if ratios.get("pe_ratio") is not None:
+                    pe_ratio = float(ratios["pe_ratio"])
+                    if source == "cache":
+                        source = "upstox"
+                if profile.get("company_profile"):
+                    company_description = str(profile["company_profile"])
+                    if source == "cache":
+                        source = "upstox"
+                if profile.get("sector"):
+                    sector = str(profile["sector"])
+                if profile.get("market_cap_inr_cr") is not None:
+                    market_cap_inr_cr = float(profile["market_cap_inr_cr"])
+                if profile.get("market_cap_formatted"):
+                    market_cap_formatted = str(profile["market_cap_formatted"])
+            except UpstoxError as exc:
+                logger.warning("Parallel overview fetch failed for %s: %s", instrument.ticker, exc)
+
+        # Fallback fill from cached snapshots for price / P/E
+        snap_candles = self._snapshot_candles(instrument, effective_as_of)
+        if last_price is None and snap_candles:
+            last_price = snap_candles[-1].close
+            if len(snap_candles) >= 2:
+                previous_close = snap_candles[-2].close
+        if pe_ratio is None:
+            snap_fund = self._snapshot_fundamentals(instrument, effective_as_of)
+            pe_ratio = snap_fund.pe_ratio
+
+        # Live yfinance fallback if non-watchlist stock or Upstox unavailable
+        if (
+            self.settings.enable_live_network
+            and (last_price is None or company_description is None)
+        ):
+            try:
+                import yfinance as yf
+
+                ticker_obj = yf.Ticker(instrument.yfinance_symbol)
+                info = ticker_obj.info or {}
+                if last_price is None:
+                    yf_price = _finite_float(
+                        info.get("currentPrice") or info.get("regularMarketPrice")
+                    )
+                    if yf_price is not None:
+                        last_price = yf_price
+                        source = "yfinance"
+                if previous_close is None:
+                    previous_close = _finite_float(info.get("previousClose"))
+                if pe_ratio is None:
+                    pe_ratio = _finite_float(info.get("trailingPE"))
+                if company_description is None and info.get("longBusinessSummary"):
+                    company_description = str(info["longBusinessSummary"])
+                if market_cap_inr_cr is None:
+                    raw_mcap = _finite_float(info.get("marketCap"))
+                    if raw_mcap is not None and raw_mcap > 0:
+                        market_cap_inr_cr = round(raw_mcap / 1e7, 2)
+            except Exception as exc:
+                logger.debug(
+                    "yfinance overview fallback skipped for %s: %s",
+                    instrument.ticker,
+                    exc,
+                )
+
+        if market_cap_formatted is None and market_cap_inr_cr is not None:
+            market_cap_formatted = f"{market_cap_inr_cr:,.2f} Cr"
+
+        day_change: float | None = None
+        day_change_pct: float | None = None
+        if last_price is not None and previous_close is not None and previous_close > 0:
+            day_change = round(last_price - previous_close, 2)
+            day_change_pct = round((day_change / previous_close) * 100.0, 2)
+
+        overview = StockOverview(
+            ticker=instrument.ticker,
+            company_name=instrument.company_name,
+            instrument_key=instrument.instrument_key,
+            sector=sector,
+            last_price=round(last_price, 2) if last_price is not None else None,
+            previous_close=round(previous_close, 2) if previous_close is not None else None,
+            day_change=day_change,
+            day_change_pct=day_change_pct,
+            market_cap_inr_cr=market_cap_inr_cr,
+            market_cap_formatted=market_cap_formatted,
+            pe_ratio=pe_ratio,
+            company_description=company_description,
+            logo_url=get_company_logo_url(instrument.ticker),
+            source=source,
+            as_of=effective_as_of,
+        )
+        self.cache.set(
+            cache_key,
+            overview.model_dump(mode="json"),
+            ttl_seconds=self.settings.quote_ttl_seconds,
+        )
+        return overview

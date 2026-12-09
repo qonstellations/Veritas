@@ -27,7 +27,7 @@ from veritas.portfolio.allocator import (
 )
 from veritas.portfolio.simulator import run_point_in_time_simulation
 from veritas.schemas.evidence import ShockInput
-from veritas.schemas.market import WatchlistInstrument
+from veritas.schemas.market import StockOverview, WatchlistInstrument
 from veritas.schemas.portfolio import (
     PaperAllocation,
     ResearchRunResult,
@@ -136,6 +136,9 @@ class VeritasService:
 
     def search_instruments(self, query: str) -> list[WatchlistInstrument]:
         return self.market_data.search_nse_instruments(query)
+
+    def get_stock_overview(self, symbol: str, *, as_of: date | None = None) -> StockOverview:
+        return self.market_data.fetch_stock_overview(symbol, as_of=as_of)
 
     def run_research(
         self,

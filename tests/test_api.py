@@ -178,6 +178,16 @@ def test_health_watchlist_and_search_do_not_leak_secrets(tmp_path: Path) -> None
     assert search.status_code == 200
     assert any(item["ticker"] == "HDFCBANK" for item in search.json())
 
+    overview = client.get("/api/stocks/RELIANCE/overview", params={"as_of": "2026-12-08"})
+    assert overview.status_code == 200
+    ov = overview.json()
+    assert ov["ticker"] == "RELIANCE"
+    assert ov["company_name"] == "Reliance Industries Ltd."
+    assert ov["last_price"] is not None
+    assert ov["pe_ratio"] == 18.77
+    assert ov["company_description"]
+    assert ov["logo_url"] == "https://www.google.com/s2/favicons?domain=ril.com&sz=128"
+
 
 def test_research_run_and_live_shock_diffs(tmp_path: Path) -> None:
     client = _make_test_client(tmp_path)

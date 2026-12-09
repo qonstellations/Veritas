@@ -109,6 +109,75 @@ _BY_ISIN: dict[str, WatchlistInstrument] = {
     inst.isin.upper(): inst for inst in WATCHLIST_INSTRUMENTS
 }
 
+COMPANY_DOMAINS: dict[str, str] = {
+    "HDFCBANK": "hdfcbank.com",
+    "ICICIBANK": "icicibank.com",
+    "TCS": "tcs.com",
+    "INFY": "infosys.com",
+    "RELIANCE": "ril.com",
+    "LT": "larsentoubro.com",
+    "BHARTIARTL": "airtel.in",
+    "ITC": "itcportal.com",
+    "HINDUNILVR": "hul.co.in",
+    "SUNPHARMA": "sunpharma.com",
+}
+
+COMPANY_DESCRIPTIONS: dict[str, str] = {
+    "HDFCBANK": (
+        "HDFC Bank Limited is India's largest private-sector bank, offering retail banking, "
+        "wholesale banking, treasury operations, home loans, and digital payment services."
+    ),
+    "ICICIBANK": (
+        "ICICI Bank Limited is a leading private-sector bank providing retail and corporate "
+        "banking, SME lending, treasury, and wealth management services across India."
+    ),
+    "TCS": (
+        "Tata Consultancy Services Limited is a global IT services, consulting, and business "
+        "solutions company serving banking, retail, manufacturing, and telecom clients worldwide."
+    ),
+    "INFY": (
+        "Infosys Limited is a global technology consulting and digital services provider "
+        "helping enterprises modernize cloud infrastructure, data platforms, and AI workflows."
+    ),
+    "RELIANCE": (
+        "Reliance Industries Limited operates across oil-to-chemicals (O2C), oil and gas "
+        "exploration, organized retail (Reliance Retail), digital services (Jio), and new energy."
+    ),
+    "LT": (
+        "Larsen & Toubro Limited is an Indian engineering, procurement, and construction (EPC) "
+        "conglomerate spanning infrastructure, power transmission, and heavy manufacturing."
+    ),
+    "BHARTIARTL": (
+        "Bharti Airtel Limited is a leading telecom provider operating mobile 4G/5G, "
+        "home broadband, enterprise connectivity, and digital services in India and Africa."
+    ),
+    "ITC": (
+        "ITC Limited is a diversified Indian conglomerate spanning packaged FMCG foods, personal "
+        "care, agribusiness, paperboards and packaging, and cigarettes."
+    ),
+    "HINDUNILVR": (
+        "Hindustan Unilever Limited is India's largest fast-moving consumer goods company across "
+        "home care, beauty and personal care, and packaged foods and refreshments."
+    ),
+    "SUNPHARMA": (
+        "Sun Pharmaceutical Industries Limited is India's largest pharmaceutical company across "
+        "specialty dermatology, chronic branded therapies, and generic medicines globally."
+    ),
+}
+
+
+def get_company_logo_url(ticker: str) -> str | None:
+    """Return a clean company favicon/logo URL for curated watchlist equities."""
+    domain = COMPANY_DOMAINS.get(ticker.strip().upper().removesuffix(".NS"))
+    if not domain:
+        return None
+    return f"https://www.google.com/s2/favicons?domain={domain}&sz=128"
+
+
+def get_company_description(ticker: str) -> str | None:
+    """Return concise fallback business summary for curated watchlist equities."""
+    return COMPANY_DESCRIPTIONS.get(ticker.strip().upper().removesuffix(".NS"))
+
 
 def list_watchlist() -> list[WatchlistInstrument]:
     """Return the curated 10-stock multi-sector Nifty 50 watchlist."""

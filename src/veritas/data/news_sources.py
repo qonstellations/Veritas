@@ -1170,6 +1170,12 @@ class NewsSourceFetcher:
 
             title_suffix = f" (INR {amount})" if amount not in (None, "", 0, 0.0) else ""
             title = f"{instrument.ticker} Corporate Action: {action_name}{title_suffix}"
+            raw_action_url = action.get("url") or action.get("link")
+            action_url = (
+                str(raw_action_url).strip()
+                if raw_action_url
+                else f"https://www.nseindia.com/get-quotes/equity?symbol={instrument.ticker}"
+            )
             chunks.append(
                 _make_evidence_chunk(
                     ticker=instrument.ticker,
@@ -1177,7 +1183,7 @@ class NewsSourceFetcher:
                     title=title,
                     source_name="Upstox Corporate Action",
                     source_tier="tier_1_verified",
-                    url=None,
+                    url=action_url,
                     published_at=pub_dt,
                     ingested_via="upstox_corporate_action",
                     passage_text="; ".join(parts) + ".",

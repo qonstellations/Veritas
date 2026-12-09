@@ -10,7 +10,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=HDFCBANK",
     "published_at": "2026-10-19T10:30:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "For the quarter ended September 30, 2026 (Q2 FY27), HDFC Bank reported 11.8% YoY consolidated revenue growth and a 21.6% net margin, supported by steady retail and commercial banking loan disbursements and healthy CASA mobilization. Gross non-performing assets remained contained with disciplined underwriting across secured mortgage and MSME portfolios.",
+    "passage_text": "For the quarter ended September 30, 2026 (Q2 FY27), HDFC Bank reported a 16.65% net margin and calibrated consolidated revenue (-2.82% YoY comparison post funding-mix normalization), backed by steady retail and commercial banking advances and healthy CASA deposit growth with contained gross NPAs.",
     "security_flags": []
   },
   {
@@ -18,13 +18,13 @@
     "doc_id": "hdfcbank_q2_fy27_release",
     "ticker": "HDFCBANK",
     "doc_type": "quarterly_filing",
-    "title": "HDFC Bank Q2 FY27 Margin, Funding Mix & Leverage Disclosures",
+    "title": "HDFC Bank Q2 FY27 Margin, Funding Mix & Valuation Disclosures",
     "source_name": "BSE Corporate Filing",
     "source_tier": "tier_1_verified",
     "url": "https://www.bseindia.com/stock-share-price/hdfc-bank-ltd/hdfcbank/500180/",
     "published_at": "2026-10-19T10:45:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "HDFC Bank's Q2 FY27 disclosures highlighted ongoing credit-to-deposit ratio normalization and elevated term-deposit repricing costs keeping net interest margins range-bound. Management noted continued branch expansion investments and post-merger wholesale debt obligations reflected in a 1.12x debt-to-equity structure.",
+    "passage_text": "HDFC Bank's Q2 FY27 disclosures highlighted ongoing credit-to-deposit ratio normalization and elevated term-deposit repricing costs keeping net interest margins range-bound, even as shares trade at a moderate 15.97x trailing P/E multiple.",
     "security_flags": []
   },
   {
@@ -38,7 +38,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=ICICIBANK",
     "published_at": "2026-10-24T09:15:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "ICICI Bank delivered 14.2% YoY revenue growth and a sector-leading 23.4% net margin in Q2 FY27 ended September 30, 2026, driven by granular business banking, domestic SME advances, and high digital transaction fee throughput. Provision coverage remained conservative while return on assets held firm.",
+    "passage_text": "ICICI Bank delivered 10.63% YoY revenue growth and a 19.64% net margin in Q2 FY27 ended September 30, 2026, driven by granular business banking, domestic SME advances, and digital fee throughput while trading near 18.99x P/E.",
     "security_flags": []
   },
   {
@@ -52,7 +52,7 @@
     "url": "https://www.bseindia.com/stock-share-price/icici-bank-ltd/icicibank/532174/",
     "published_at": "2026-10-24T09:30:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "In Q2 FY27 commentary, ICICI Bank flagged tighter RBI risk-weight discipline and higher credit-cost provisioning across unsecured personal loan and credit-card vintages alongside intense deposit rate competition compressing incremental lending spreads. Total borrowings stood at 0.95x debt-to-equity.",
+    "passage_text": "In Q2 FY27 commentary, ICICI Bank flagged tighter RBI risk-weight discipline and higher credit-cost provisioning across unsecured personal loan and credit-card vintages alongside intense deposit rate competition compressing incremental lending spreads.",
     "security_flags": []
   },
   {
@@ -60,13 +60,13 @@
     "doc_id": "tcs_q2_fy27_release",
     "ticker": "TCS",
     "doc_type": "quarterly_filing",
-    "title": "Tata Consultancy Services Q2 FY27 Deal Pipeline & Cash Flow Summary",
+    "title": "Tata Consultancy Services Q2 FY27 Deal Pipeline & Profitability Summary",
     "source_name": "NSE Corporate Filing",
     "source_tier": "tier_1_verified",
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=TCS",
     "published_at": "2026-10-10T11:30:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "TCS closed Q2 FY27 (period ended September 30, 2026) with a 19.4% net margin, strong BFSI and cloud modernization deal closures, and a nearly debt-free balance sheet (0.09x debt-to-equity). Free cash conversion stayed robust, funding ongoing AI platform investments and shareholder payouts.",
+    "passage_text": "TCS closed Q2 FY27 (period ended September 30, 2026) with an 18.70% net margin, steady BFSI and cloud modernization deal closures, and strong free cash generation funding AI platform investments and dividends.",
     "security_flags": []
   },
   {
@@ -80,7 +80,7 @@
     "url": "https://www.bseindia.com/stock-share-price/tata-consultancy-services-ltd/tcs/532540/",
     "published_at": "2026-10-10T11:45:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "TCS posted modest 7.6% YoY top-line growth in Q2 FY27 as North American retail and telecom clients maintained cautious discretionary IT spending. Annual wage increments, campus onboarding, and subcontractor utilization weighed on operating leverage against a 29.8x trailing P/E valuation.",
+    "passage_text": "TCS posted modest 0.92% YoY top-line growth in Q2 FY27 as North American retail and telecom clients maintained cautious discretionary IT spending. Annual wage increments and subcontractor utilization weighed on operating leverage at an 18.60x trailing P/E multiple.",
     "security_flags": []
   },
   {
@@ -94,7 +94,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=INFY",
     "published_at": "2026-10-17T11:00:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Infosys recorded 8.9% YoY revenue growth in Q2 FY27 ended September 30, 2026, led by European manufacturing engagements, financial services recovery, and expanding Topaz generative-AI deployment contracts. Balance sheet leverage remained minimal at 0.11x debt-to-equity.",
+    "passage_text": "Infosys recorded 1.82% YoY consolidated revenue growth in Q2 FY27 ended September 30, 2026, led by European manufacturing engagements, financial services recovery, and expanding Topaz generative-AI deployment contracts at a 16.21x P/E.",
     "security_flags": []
   },
   {
@@ -108,7 +108,7 @@
     "url": "https://www.bseindia.com/stock-share-price/infosys-ltd/infy/500209/",
     "published_at": "2026-10-17T11:15:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Infosys reported a 16.8% net margin in Q2 FY27, reflecting upfront transition expenses on mega-deal ramp-ups, pass-through third-party hardware/software costs, and management caution on Q3 seasonal client furloughs while trading at a 27.5x P/E multiple.",
+    "passage_text": "Infosys reported a 15.65% net margin in Q2 FY27, reflecting upfront transition expenses on mega-deal ramp-ups, pass-through hardware/software costs, and management caution on Q3 seasonal client furloughs.",
     "security_flags": []
   },
   {
@@ -122,7 +122,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=RELIANCE",
     "published_at": "2026-10-18T13:30:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Reliance Industries reported steady Jio Platforms ARPU expansion and 5G fixed-wireless subscriber additions in Q2 FY27 (period ended September 30, 2026), complemented by Reliance Retail grocery and electronics footprint optimization and phased commissioning milestones in the Jamnagar new-energy complex.",
+    "passage_text": "Reliance Industries delivered 6.45% YoY consolidated revenue growth and an 8.70% net profit margin in Q2 FY27 ended September 30, 2026, supported by Jio Platforms ARPU expansion, 5G subscriber additions, Reliance Retail network optimization, and Jamnagar new-energy commissioning milestones.",
     "security_flags": []
   },
   {
@@ -136,7 +136,7 @@
     "url": "https://www.bseindia.com/stock-share-price/reliance-industries-ltd/reliance/500325/",
     "published_at": "2026-10-18T13:45:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Consolidated revenue growth slowed to 5.4% YoY with a 7.8% net margin in Q2 FY27 as Reliance's Oil-to-Chemicals (O2C) segment faced weak global downstream petrochemical margins and softer fuel cracks. Sustained capital expenditure across telecom, retail, and solar manufacturing keeps consolidated debt-to-equity at 0.42x.",
+    "passage_text": "In Q2 FY27, Reliance's Oil-to-Chemicals (O2C) segment faced softer global refining and petrochemical cracks alongside sustained capital expenditure across 5G telecom, retail stores, and solar manufacturing, while the stock trades near an 18.77x trailing P/E.",
     "security_flags": []
   },
   {
@@ -150,7 +150,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=LT",
     "published_at": "2026-10-30T12:00:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Larsen & Toubro delivered 15.6% YoY consolidated revenue growth in Q2 FY27 ended September 30, 2026, anchored by brisk execution across domestic infrastructure, power transmission, and international hydrocarbon EPC projects, maintaining multi-year revenue visibility from a diversified order backlog.",
+    "passage_text": "Larsen & Toubro delivered 15.27% YoY consolidated revenue growth in Q2 FY27 ended September 30, 2026, anchored by brisk execution across domestic infrastructure, power transmission, and international hydrocarbon EPC projects, maintaining multi-year revenue visibility.",
     "security_flags": []
   },
   {
@@ -164,7 +164,7 @@
     "url": "https://www.bseindia.com/stock-share-price/larsen--toubro-ltd/lt/500510/",
     "published_at": "2026-10-30T12:15:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "L&T's Q2 FY27 net margin remained narrow at 6.4% due to legacy fixed-price contract cost absorption and elevated subcontracting input inflation, while net working-capital requirements and project financing kept consolidated debt-to-equity at 1.24x alongside a 34.6x P/E multiple.",
+    "passage_text": "L&T's Q2 FY27 net margin stood at 7.30% due to fixed-price contract cost absorption and elevated subcontracting input inflation alongside working-capital demands at a 27.34x P/E multiple.",
     "security_flags": []
   },
   {
@@ -178,7 +178,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=BHARTIARTL",
     "published_at": "2026-10-28T11:30:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Bharti Airtel achieved 19.4% YoY consolidated revenue growth and an 11.2% net margin in Q2 FY27 ended September 30, 2026, powered by mobile tariff repair flow-through, industry-leading ARPU gains, postpaid upgrades, and accelerating FTTH home-broadband net additions.",
+    "passage_text": "Bharti Airtel recorded 3.88% YoY consolidated revenue growth and a 17.34% net margin in Q2 FY27 ended September 30, 2026, supported by mobile ARPU gains, postpaid upgrades, and accelerating FTTH home-broadband net additions.",
     "security_flags": []
   },
   {
@@ -192,7 +192,7 @@
     "url": "https://www.bseindia.com/stock-share-price/bharti-airtel-ltd/bhartiartl/532454/",
     "published_at": "2026-10-28T11:45:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Bharti Airtel's Q2 FY27 balance sheet carries elevated 1.85x debt-to-equity reflecting deferred spectrum obligations and tower lease liabilities, while African currency volatility, ongoing rural 4G/5G densification capex, and a demanding 46.2x P/E multiple leave minimal cushion against subscriber churn.",
+    "passage_text": "Bharti Airtel's Q2 FY27 balance sheet reflects ongoing deferred spectrum and lease obligations alongside African currency volatility, rural 4G/5G capex commitments, and a 33.00x P/E valuation.",
     "security_flags": []
   },
   {
@@ -206,7 +206,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=ITC",
     "published_at": "2026-10-25T10:00:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "ITC posted a high 26.5% consolidated net margin in Q2 FY27 ended September 30, 2026 with a virtually debt-free balance sheet (0.02x debt-to-equity), underpinned by steady FMCG-Others packaged food profitability, premium hospitality revenue momentum, and value-added leaf-tobacco exports.",
+    "passage_text": "ITC posted 5.09% YoY consolidated revenue growth and a strong 20.36% net margin in Q2 FY27 ended September 30, 2026, underpinned by steady FMCG-Others packaged food profitability and value-added agribusiness exports at a 19.67x P/E.",
     "security_flags": []
   },
   {
@@ -220,7 +220,7 @@
     "url": "https://www.bseindia.com/stock-share-price/itc-ltd/itc/500875/",
     "published_at": "2026-10-25T10:15:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "ITC's Q2 FY27 top-line expansion moderated to 6.8% YoY as elevated leaf-tobacco and edible-oil procurement costs compressed unit cigarette and staples gross margins, while the paperboards and packaging division continued facing cheap imported supply competition and subdued realizations.",
+    "passage_text": "ITC's Q2 FY27 commentary noted elevated leaf-tobacco and edible-oil procurement costs moderating unit gross margins, while the paperboards and packaging division continued facing cheap imported supply competition.",
     "security_flags": []
   },
   {
@@ -234,7 +234,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=HINDUNILVR",
     "published_at": "2026-10-23T12:00:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Hindustan Unilever preserved a 16.9% net margin in Q2 FY27 ended September 30, 2026 alongside near-zero leverage (0.03x debt-to-equity), supported by premium beauty and wellbeing product mix gains and supply-chain cost productivity programs across urban retail channels.",
+    "passage_text": "Hindustan Unilever delivered 4.89% YoY revenue growth and a 15.21% net margin in Q2 FY27 ended September 30, 2026, supported by premium beauty and wellbeing product mix gains and supply-chain cost discipline.",
     "security_flags": []
   },
   {
@@ -248,7 +248,7 @@
     "url": "https://www.bseindia.com/stock-share-price/hindustan-unilever-ltd/hindunilvr/500696/",
     "published_at": "2026-10-23T12:15:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "HUL reported tepid 2.9% YoY revenue growth in Q2 FY27 amid sluggish mass-segment urban consumption, crude palm oil and tea commodity inflation, and heightened regional competition, creating acute multiple compression risk at a steep 54.3x trailing P/E valuation.",
+    "passage_text": "HUL noted measured mass-segment urban consumption, crude palm oil and tea commodity volatility, and regional competition creating valuation sensitivity at a 35.07x trailing P/E multiple.",
     "security_flags": []
   },
   {
@@ -262,7 +262,7 @@
     "url": "https://www.nseindia.com/get-quotes/equity?symbol=SUNPHARMA",
     "published_at": "2026-10-29T10:30:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Sun Pharmaceutical Industries posted 13.5% YoY revenue growth and a strong 21.8% net margin in Q2 FY27 ended September 30, 2026, propelled by high-margin global specialty dermatology and ophthalmology franchises alongside outperformance in chronic Indian branded therapies with 0.06x debt-to-equity.",
+    "passage_text": "Sun Pharmaceutical Industries posted 4.32% YoY revenue growth and an 11.97% net margin in Q2 FY27 ended September 30, 2026, led by global specialty dermatology and ophthalmology franchises alongside chronic Indian branded therapies.",
     "security_flags": []
   },
   {
@@ -276,7 +276,7 @@
     "url": "https://www.bseindia.com/stock-share-price/sun-pharmaceutical-industries-ltd/sunpharma/524715/",
     "published_at": "2026-10-29T10:45:00Z",
     "ingested_via": "curated_filings",
-    "passage_text": "Sun Pharma cautioned in Q2 FY27 disclosures that clinical R&D outlays and specialty commercialization investments will stay elevated, while US generic price erosion and ongoing USFDA remediation timelines at manufacturing sites pose operational overhangs against a 37.9x P/E multiple.",
+    "passage_text": "Sun Pharma cautioned in Q2 FY27 disclosures that clinical R&D outlays and specialty commercialization investments remain elevated, while US generic price erosion and USFDA compliance timelines create valuation sensitivity at a 41.75x P/E multiple.",
     "security_flags": []
   },
   {

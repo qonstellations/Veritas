@@ -192,7 +192,7 @@
     "url": "https://www.livemint.com/companies/company-results/infosys-q2-fy27-margin-guidance-20261019",
     "published_at": "2026-10-19T06:20:00Z",
     "ingested_via": "historical_seed",
-    "passage_text": "Market commentary following Infosys's Q2 FY27 release noted resilient 8.9% YoY revenue growth alongside cautious Q3 furlough visibility and deal ramp-up costs compressing net margins to 16.8%.",
+    "passage_text": "Market commentary following Infosys's Q2 FY27 release noted 1.82% YoY revenue growth alongside cautious Q3 furlough visibility and deal ramp-up costs putting net margins at 15.65%.",
     "security_flags": []
   },
   {
@@ -220,7 +220,7 @@
     "url": "https://www.moneycontrol.com/news/business/earnings/icici-bank-q2-fy27-profit-20261026.html",
     "published_at": "2026-10-26T07:55:00Z",
     "ingested_via": "historical_seed",
-    "passage_text": "ICICI Bank maintained a 23.4% net margin and 14.2% YoY top-line growth in Q2 FY27, outperforming large private peers on return on assets while setting aside higher provisions for unsecured retail cards.",
+    "passage_text": "ICICI Bank maintained a 19.64% net margin and 10.63% YoY top-line growth in Q2 FY27, outperforming large private peers on return on assets while setting aside higher provisions for unsecured retail cards.",
     "security_flags": []
   },
   {
@@ -228,13 +228,13 @@
     "doc_id": "seed_hindunilvr_20261027",
     "ticker": "HINDUNILVR",
     "doc_type": "news_article",
-    "title": "HUL stock stays muted as 54x valuation clashes with 2.9% revenue growth",
+    "title": "HUL stock stays muted as 35x valuation meets modest 4.9% revenue growth",
     "source_name": "Reuters",
     "source_tier": "tier_2_media",
     "url": "https://www.reuters.com/world/india/hul-valuation-demand-2026-10-27/",
     "published_at": "2026-10-27T09:15:00Z",
     "ingested_via": "historical_seed",
-    "passage_text": "Consumer staples analysts flagged rich valuation multiples above 54x trailing earnings at Hindustan Unilever after sluggish 2.9% YoY Q2 revenue growth signaled slow urban mass-volume recovery.",
+    "passage_text": "Consumer staples analysts flagged elevated valuation multiples near 35x trailing earnings at Hindustan Unilever after modest 4.89% YoY Q2 revenue growth signaled gradual mass-volume recovery.",
     "security_flags": []
   },
   {
@@ -248,7 +248,7 @@
     "url": "https://www.cnbctv18.com/market/stocks/itc-hospitality-fmcg-q2-20261029.htm",
     "published_at": "2026-10-29T10:05:00Z",
     "ingested_via": "historical_seed",
-    "passage_text": "ITC sustained an industry-leading 26.5% net margin in Q2 FY27 supported by resilient packaged foods and luxury hotels performance, cushioning headwinds in paperboards and higher raw tobacco costs.",
+    "passage_text": "ITC sustained a healthy 20.36% net margin in Q2 FY27 supported by resilient packaged foods and luxury hotels performance, cushioning headwinds in paperboards and higher raw tobacco costs.",
     "security_flags": []
   },
   {
@@ -256,13 +256,13 @@
     "doc_id": "seed_bhartiartl_20261103",
     "ticker": "BHARTIARTL",
     "doc_type": "news_article",
-    "title": "Bharti Airtel prepaid tariff flow-through fuels 19.4% YoY revenue surge",
+    "title": "Bharti Airtel ARPU accretion lifts Q2 net margin to 17.34%",
     "source_name": "Economic Times",
     "source_tier": "tier_2_media",
     "url": "https://economictimes.indiatimes.com/industry/telecom/telecom-news/airtel-arpu-q2-20261103",
     "published_at": "2026-11-03T08:30:00Z",
     "ingested_via": "historical_seed",
-    "passage_text": "Bharti Airtel outperformed Nifty 50 telecom expectations in early November 2026 after posting 19.4% YoY revenue growth and sustained ARPU accretion, though investors remained mindful of its 46.2x P/E and 1.85x debt-to-equity.",
+    "passage_text": "Bharti Airtel outperformed Nifty 50 telecom peers on profitability in early November 2026 with a 17.34% net margin and 3.88% YoY revenue growth, though investors remained mindful of its 33.0x P/E.",
     "security_flags": []
   },
   {
@@ -290,7 +290,7 @@
     "url": "https://www.livemint.com/companies/news/lt-infra-execution-margins-20261114",
     "published_at": "2026-11-14T09:00:00Z",
     "ingested_via": "historical_seed",
-    "passage_text": "Larsen & Toubro maintained brisk 15.6% YoY top-line delivery on domestic rail and energy-transition projects in mid-November 2026, while analysts monitored 6.4% net margins and 1.24x leverage.",
+    "passage_text": "Larsen & Toubro maintained brisk 15.27% YoY top-line delivery on domestic rail and energy-transition projects in mid-November 2026, while analysts monitored 7.30% net margins.",
     "security_flags": []
   },
   {

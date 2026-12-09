@@ -7,6 +7,7 @@ import math
 import re
 import time
 from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, TypeVar
 
@@ -553,6 +554,75 @@ class ReadOnlyUpstoxClient:
             debt_to_equity=debt_to_equity,
             period_ended=period_ended,
         )
+
+    def get_company_profile(self, isin: str) -> dict[str, Any]:
+        """Fetch company profile, sector, and reported market cap for an ISIN."""
+        api = self._require_api(self._fundamentals_api, "FundamentalsApi")
+        resp = self._safe_fundamentals_call(lambda: api.get_company_profile(isin))
+        data = _as_dict(_unwrap(resp))
+        if not data:
+            return {}
+        mcap_block = _as_dict(data.get("sector_market_cap_inr"))
+        return {
+            "company_profile": str(data.get("company_profile") or "").strip() or None,
+            "sector": str(data.get("sector") or "").strip() or None,
+            "market_cap_inr_cr": _safe_float(mcap_block.get("value")),
+            "market_cap_formatted": str(mcap_block.get("formatted") or "").strip() or None,
+        }
+
+    def get_key_ratios_summary(self, isin: str) -> dict[str, float | None]:
+        """Fetch key valuation ratios (including trailing P/E) for an ISIN."""
+        api = self._require_api(self._fundamentals_api, "FundamentalsApi")
+        ratios_resp = self._safe_fundamentals_call(lambda: api.get_key_ratios(isin))
+        return {"pe_ratio": _extract_pe_ratio(ratios_resp)}
+
+    def get_stock_overview_parallel(
+        self,
+        instrument_key: str,
+        isin: str,
+    ) -> dict[str, Any]:
+        """Fetch Upstox company profile, live LTP quote, and key ratios in parallel."""
+        profile: dict[str, Any] = {}
+        quote: dict[str, Any] = {}
+        ratios: dict[str, Any] = {}
+
+        def _fetch_profile() -> dict[str, Any]:
+            return self.get_company_profile(isin) if isin and isin != "NIFTY50" else {}
+
+        def _fetch_quote() -> dict[str, Any]:
+            return self.get_quotes_batch([instrument_key]).get(instrument_key, {})
+
+        def _fetch_ratios() -> dict[str, Any]:
+            return self.get_key_ratios_summary(isin) if isin and isin != "NIFTY50" else {}
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            fut_profile = pool.submit(_fetch_profile)
+            fut_quote = pool.submit(_fetch_quote)
+            fut_ratios = pool.submit(_fetch_ratios)
+
+            for label, fut in (
+                ("profile", fut_profile),
+                ("quote", fut_quote),
+                ("ratios", fut_ratios),
+            ):
+                try:
+                    res = fut.result()
+                except UpstoxAuthError:
+                    raise
+                except UpstoxError:
+                    res = {}
+                if label == "profile":
+                    profile = res
+                elif label == "quote":
+                    quote = res
+                else:
+                    ratios = res
+
+        return {
+            "profile": profile,
+            "quote": quote,
+            "ratios": ratios,
+        }
 
 
 def _extract_pe_ratio(ratios_resp: Any) -> float | None:
