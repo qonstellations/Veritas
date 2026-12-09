@@ -11,7 +11,7 @@ from datetime import date
 from pydantic import BaseModel, Field
 
 from veritas.agents.debate import DebateOrchestrator
-from veritas.agents.llm import GroqLLMClient, LLMClient
+from veritas.agents.llm import LLMClient, OpenAILLMClient
 from veritas.agents.shock import compute_shock_diff
 from veritas.config import Settings, get_settings
 from veritas.data.cache import TTLCache
@@ -44,7 +44,13 @@ class HealthStatus(BaseModel):
 
     status: str = "ok"
     upstox_configured: bool
+    llm_configured: bool
     groq_configured: bool
+    llm_api_mode: str
+    llm_base_url_configured: bool
+    llm_analyst_model: str | None = None
+    llm_chair_model: str | None = None
+    llm_missing_fields: list[str] = Field(default_factory=list)
     live_network_enabled: bool
     watchlist_count: int
     cached_runs: int = Field(ge=0)
@@ -91,7 +97,7 @@ class VeritasService:
 
     def _get_orchestrator(self) -> DebateOrchestrator:
         if self._llm_client is None:
-            self._llm_client = GroqLLMClient(settings=self.settings)
+            self._llm_client = OpenAILLMClient(settings=self.settings)
         return DebateOrchestrator(llm_client=self._llm_client, settings=self.settings)
 
     def _store_run(self, result: ResearchRunResult) -> None:
@@ -108,10 +114,18 @@ class VeritasService:
     def health(self) -> HealthStatus:
         with self._lock:
             cached_count = len(self._runs)
+        missing = [] if self._llm_client is not None else self.settings.missing_llm_env_vars()
+        llm_ready = self._llm_client is not None or len(missing) == 0
         return HealthStatus(
             status="ok",
             upstox_configured=self.settings.has_upstox_token(),
-            groq_configured=self.settings.has_groq_key() or self._llm_client is not None,
+            llm_configured=llm_ready,
+            groq_configured=llm_ready,
+            llm_api_mode=self.settings.llm_api_mode,
+            llm_base_url_configured=self.settings.resolved_llm_base_url() is not None,
+            llm_analyst_model=self.settings.resolved_analyst_model(),
+            llm_chair_model=self.settings.resolved_chair_model(),
+            llm_missing_fields=missing,
             live_network_enabled=self.settings.enable_live_network,
             watchlist_count=len(list_watchlist()),
             cached_runs=cached_count,

@@ -167,6 +167,8 @@ def test_health_watchlist_and_search_do_not_leak_secrets(tmp_path: Path) -> None
     assert "secret-upstox-token" not in health.text
     assert "gsk_secret_groq_token" not in health.text
     assert health.json()["watchlist_count"] == 10
+    assert "llm_api_mode" in health.json()
+    assert "llm_missing_fields" in health.json()
 
     watchlist = client.get("/api/watchlist")
     assert watchlist.status_code == 200
@@ -231,15 +233,16 @@ def test_research_run_and_live_shock_diffs(tmp_path: Path) -> None:
     assert missing_resp.json()["error"]["code"] == "HTTP_ERROR"
 
 
-def test_rebalance_simulation_and_missing_groq_key_error(tmp_path: Path) -> None:
-    # Missing GROQ_API_KEY in live mode returns structured 503
+def test_rebalance_simulation_and_missing_llm_config_error(tmp_path: Path) -> None:
+    # Missing LLM env vars in live mode return structured 503 naming missing config
     no_key_client = _make_test_client(tmp_path, with_llm=False)
     err_resp = no_key_client.post(
         "/api/research/run",
         json={"ticker": "HDFCBANK", "as_of": "2026-12-08"},
     )
     assert err_resp.status_code == 503
-    assert "GROQ_API_KEY" in err_resp.json()["error"]["message"]
+    msg = err_resp.json()["error"]["message"]
+    assert "LLM_BASE_URL" in msg or "LLM_API_KEY" in msg or "LLM_ANALYST_MODEL" in msg
 
     # Rebalance across multiple tickers enforces caps and attaches 3 stress tests
     client = _make_test_client(tmp_path)

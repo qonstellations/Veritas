@@ -1,4 +1,4 @@
-"""Groq OpenAI-compatible LLM client, JSON repair loop, telemetry, and FakeLLMClient."""
+"""Modular OpenAI-compatible (Responses + Chat Completions) LLM client & telemetry."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ _FENCED_GENERIC_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _BEARER_RE = re.compile(r"Bearer\s+[A-Za-z0-9._-]+", re.IGNORECASE)
-_GROQ_KEY_RE = re.compile(r"gsk_[A-Za-z0-9_-]+")
+_PROVIDER_KEY_RE = re.compile(r"(?:gsk_|sk-(?:proj-|svcacct-)?)[A-Za-z0-9_-]{8,}")
 
 
 class LLMConfigurationError(RuntimeError):
@@ -85,38 +85,63 @@ class LLMClient(Protocol):
         ...
 
 
-def estimate_groq_cost_usd(
+def estimate_llm_cost_usd(
     model: str,
     prompt_tokens: int,
     completion_tokens: int,
 ) -> float:
-    """Estimate USD inference cost from Groq per-1M input/output token rates."""
+    """Estimate USD inference cost from known per-1M input/output rates (0 for unknown/custom)."""
     safe_prompt = max(0, prompt_tokens)
     safe_completion = max(0, completion_tokens)
-    input_rate, output_rate = GROQ_MODEL_PRICING_PER_1M.get(model, DEFAULT_GROQ_PRICING_PER_1M)
+    rates = GROQ_MODEL_PRICING_PER_1M.get(model)
+    if rates is None:
+        input_rate, output_rate = DEFAULT_GROQ_PRICING_PER_1M
+    else:
+        input_rate, output_rate = rates
     cost = (safe_prompt / 1_000_000.0) * input_rate + (
         safe_completion / 1_000_000.0
     ) * output_rate
     return round(cost, 10)
 
 
+estimate_groq_cost_usd = estimate_llm_cost_usd
+
+
 def _resolve_model_for_role(
     role: AgentRole,
     settings: Settings,
     override_model: str | None,
+    *,
+    strict: bool = True,
 ) -> str:
-    """Resolve model name from explicit override or agent role routing."""
+    """Resolve model name from explicit override or mandatory environment settings."""
     if role not in _VALID_ROLES:
         raise ValueError(f"Unsupported agent role: {role!r}")
     if override_model is not None and override_model.strip():
         return override_model.strip()
+
     if role == "chair":
-        return settings.groq_chair_model
-    return settings.groq_analyst_model
+        configured = settings.resolved_chair_model()
+        if configured:
+            return configured
+        if strict:
+            raise LLMConfigurationError(
+                "LLM_CHAIR_MODEL is not configured. Set LLM_CHAIR_MODEL (or LLM_MODEL) in .env."
+            )
+        return "fake-chair-model"
+
+    configured = settings.resolved_analyst_model()
+    if configured:
+        return configured
+    if strict:
+        raise LLMConfigurationError(
+            "LLM_ANALYST_MODEL is not configured. Set LLM_ANALYST_MODEL (or LLM_MODEL) in .env."
+        )
+    return "fake-analyst-model"
 
 
 def _ensure_json_instruction(system_prompt: str, user_prompt: str) -> str:
-    """Ensure Groq's json_object constraint is met ('json' must appear in messages)."""
+    """Ensure JSON mode prompt constraint is met ('json' appears in instructions/messages)."""
     if "json" in system_prompt.lower() or "json" in user_prompt.lower():
         return system_prompt
     if system_prompt.strip():
@@ -183,7 +208,7 @@ def _sanitize_error_text(text: str, secret: str | None = None) -> tuple[str, boo
         cleaned = cleaned.replace(secret, "[REDACTED]")
         had_secret = True
     cleaned = _BEARER_RE.sub("Bearer [REDACTED]", cleaned)
-    cleaned = _GROQ_KEY_RE.sub("[REDACTED_GROQ_KEY]", cleaned)
+    cleaned = _PROVIDER_KEY_RE.sub("[REDACTED_API_KEY]", cleaned)
     return cleaned, had_secret
 
 
@@ -213,8 +238,8 @@ def _validate_payload[T: BaseModel](raw: Any, response_model: type[T]) -> tuple[
     return parsed, parsed.model_dump_json()
 
 
-class GroqLLMClient:
-    """OpenAI-compatible Groq client reusing one OpenAI instance with backoff and repair."""
+class OpenAILLMClient:
+    """Modular OpenAI-compatible (Responses + Chat Completions) client with retries & repair."""
 
     def __init__(
         self,
@@ -222,8 +247,9 @@ class GroqLLMClient:
         *,
         api_key: str | None = None,
         base_url: str | None = None,
+        api_mode: str | None = None,
         client: Any | None = None,
-        timeout: float = 30.0,
+        timeout: float = 45.0,
         max_retries: int = 2,
         base_backoff_seconds: float = 0.5,
         sleep_fn: Callable[[float], None] | None = None,
@@ -237,10 +263,25 @@ class GroqLLMClient:
             raise LLMConfigurationError("base_backoff_seconds must be >= 0.")
 
         self._settings = settings or get_settings()
-        raw_base_url = base_url if base_url is not None else self._settings.groq_base_url
-        self._base_url = raw_base_url.strip()
-        if not self._base_url:
-            raise LLMConfigurationError("Groq base_url must not be empty.")
+        raw_base_url = (
+            base_url.strip()
+            if base_url is not None
+            else (self._settings.resolved_llm_base_url() or "")
+        )
+        self._base_url = raw_base_url
+        if client is None and not self._base_url:
+            raise LLMConfigurationError(
+                "LLM_BASE_URL is not configured. Set LLM_BASE_URL in .env or environment "
+                "(e.g. https://api.openai.com/v1, https://api.groq.com/openai/v1, or local URL)."
+            )
+
+        raw_mode = (api_mode or self._settings.llm_api_mode).strip().lower()
+        if raw_mode not in ("responses", "chat_completions"):
+            raise LLMConfigurationError(
+                f"Unsupported LLM_API_MODE {raw_mode!r}; "
+                "expected 'responses' or 'chat_completions'."
+            )
+        self._api_mode = raw_mode
 
         self._timeout = float(timeout)
         self._max_retries = max_retries
@@ -251,8 +292,10 @@ class GroqLLMClient:
         raw_key = ""
         if api_key is not None:
             raw_key = api_key.strip()
-        elif self._settings.has_groq_key() and self._settings.groq_api_key is not None:
-            raw_key = self._settings.groq_api_key.get_secret_value().strip()
+        else:
+            secret_key = self._settings.resolved_llm_api_key()
+            if secret_key is not None:
+                raw_key = secret_key.get_secret_value().strip()
 
         self._api_key_secret: SecretStr | None = SecretStr(raw_key) if raw_key else None
         self._has_key = bool(raw_key)
@@ -262,7 +305,18 @@ class GroqLLMClient:
         else:
             if not raw_key:
                 raise LLMConfigurationError(
-                    "GROQ_API_KEY is not configured. Set GROQ_API_KEY in the environment or .env."
+                    "LLM_API_KEY is not configured. Set LLM_API_KEY (or GROQ_API_KEY) in .env."
+                )
+            missing_models = []
+            if self._settings.resolved_analyst_model() is None:
+                missing_models.append("LLM_ANALYST_MODEL")
+            if self._settings.resolved_chair_model() is None:
+                missing_models.append("LLM_CHAIR_MODEL")
+            if missing_models:
+                joined = ", ".join(missing_models)
+                raise LLMConfigurationError(
+                    f"Required model variable(s) missing: {joined}. "
+                    "Set explicit model names in .env; no default models are hardcoded."
                 )
             try:
                 # Disable inner SDK retries so backoff timing uses this client's retry policy.
@@ -275,15 +329,16 @@ class GroqLLMClient:
             except openai.OpenAIError as exc:
                 sanitized, _ = _sanitize_error_text(str(exc), raw_key)
                 raise LLMConfigurationError(
-                    f"Failed to initialize Groq OpenAI client: {sanitized}"
+                    f"Failed to initialize OpenAI client: {sanitized}"
                 ) from None
 
     def __repr__(self) -> str:
         return (
-            "GroqLLMClient("
+            "OpenAILLMClient("
             f"base_url={self._base_url!r}, "
-            f"analyst_model={self._settings.groq_analyst_model!r}, "
-            f"chair_model={self._settings.groq_chair_model!r}, "
+            f"api_mode={self._api_mode!r}, "
+            f"analyst_model={self._settings.resolved_analyst_model()!r}, "
+            f"chair_model={self._settings.resolved_chair_model()!r}, "
             f"configured={self._has_key}"
             ")"
         )
@@ -302,28 +357,17 @@ class GroqLLMClient:
             return None
         return self._api_key_secret.get_secret_value()
 
-    def _create_completion_with_retry(
-        self,
-        *,
-        model: str,
-        messages: list[dict[str, str]],
-        temperature: float,
-    ) -> Any:
+    def _call_with_retry(self, fn: Callable[[], Any], *, model: str) -> Any:
         secret = self._secret_value()
         for attempt in range(self._max_retries + 1):
             try:
-                return self._client.chat.completions.create(
-                    model=model,
-                    messages=messages,
-                    response_format={"type": "json_object"},
-                    temperature=temperature,
-                    n=1,
-                )
+                return fn()
             except Exception as exc:
                 if _is_retryable_error(exc) and attempt < self._max_retries:
                     delay = self._base_backoff_seconds * (2**attempt)
                     logger.warning(
-                        "Groq transient failure on model=%s attempt=%d/%d; backing off %.2fs",
+                        "LLM transient failure mode=%s model=%s attempt=%d/%d; backing off %.2fs",
+                        self._api_mode,
                         model,
                         attempt + 1,
                         self._max_retries + 1,
@@ -337,23 +381,94 @@ class GroqLLMClient:
                 status_note = f" (status {status})" if status is not None else ""
                 if _is_retryable_error(exc):
                     msg = (
-                        f"Groq request failed after {self._max_retries + 1} attempts"
+                        f"LLM request failed after {self._max_retries + 1} attempts"
                         f"{status_note}: {sanitized}"
                     )
                 else:
-                    msg = f"Groq request failed{status_note}: {sanitized}"
+                    msg = f"LLM request failed{status_note}: {sanitized}"
 
                 if had_secret:
                     raise LLMInvocationError(msg) from None
                 raise LLMInvocationError(msg) from exc
 
-        raise LLMInvocationError("Groq completion retry loop terminated unexpectedly.")
+        raise LLMInvocationError("LLM completion retry loop terminated unexpectedly.")
+
+    def _execute_turn(
+        self,
+        *,
+        model: str,
+        instructions: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+    ) -> tuple[str, str, int, int]:
+        if self._api_mode == "responses":
+            response_input: str | list[dict[str, str]]
+            if len(messages) == 1:
+                response_input = messages[0]["content"]
+            else:
+                response_input = messages
+
+            def _call_responses() -> Any:
+                return self._client.responses.create(
+                    model=model,
+                    instructions=instructions,
+                    input=response_input,
+                    text={"format": {"type": "json_object"}},
+                    temperature=temperature,
+                )
+
+            raw_resp = self._call_with_retry(_call_responses, model=model)
+            return self._unpack_responses_api(raw_resp, model)
+
+        chat_messages = [{"role": "system", "content": instructions}, *messages]
+
+        def _call_chat() -> Any:
+            return self._client.chat.completions.create(
+                model=model,
+                messages=chat_messages,
+                response_format={"type": "json_object"},
+                temperature=temperature,
+                n=1,
+            )
+
+        raw_chat = self._call_with_retry(_call_chat, model=model)
+        return self._unpack_completion(raw_chat, model)
+
+    @staticmethod
+    def _unpack_responses_api(response: Any, fallback_model: str) -> tuple[str, str, int, int]:
+        output_text = getattr(response, "output_text", None)
+        content = ""
+        if isinstance(output_text, str) and output_text:
+            content = output_text
+        else:
+            fragments: list[str] = []
+            for item in getattr(response, "output", None) or []:
+                for part in getattr(item, "content", None) or []:
+                    part_text = getattr(part, "text", None)
+                    if isinstance(part_text, str) and part_text:
+                        fragments.append(part_text)
+            content = "".join(fragments)
+            if not content and isinstance(output_text, str):
+                content = output_text
+
+        if not content and not (getattr(response, "output", None) or output_text is not None):
+            raise LLMInvocationError("Responses API returned no output text.")
+
+        usage = getattr(response, "usage", None)
+        raw_in = getattr(usage, "input_tokens", None) or getattr(usage, "prompt_tokens", 0) or 0
+        raw_out = (
+            getattr(usage, "output_tokens", None) or getattr(usage, "completion_tokens", 0) or 0
+        )
+        prompt_tokens = max(0, int(raw_in))
+        completion_tokens = max(0, int(raw_out))
+        actual_model = getattr(response, "model", None) or fallback_model
+        return content, str(actual_model), prompt_tokens, completion_tokens
 
     @staticmethod
     def _unpack_completion(completion: Any, fallback_model: str) -> tuple[str, str, int, int]:
         choices = getattr(completion, "choices", None)
         if not choices:
-            raise LLMInvocationError("Groq completion response contained no choices.")
+            raise LLMInvocationError("Chat completion response contained no choices.")
         message = getattr(choices[0], "message", None)
         raw_content = getattr(message, "content", None)
         content = raw_content if isinstance(raw_content, str) else (str(raw_content or ""))
@@ -374,24 +489,19 @@ class GroqLLMClient:
         model: str | None = None,
         temperature: float = 0.2,
     ) -> tuple[TModel, LLMResponse]:
-        """Call Groq chat completions in JSON mode with at most 1 automatic schema repair turn."""
-        resolved_model = _resolve_model_for_role(role, self._settings, model)
+        """Call OpenAI-compatible endpoint with at most 1 automatic schema repair turn."""
+        resolved_model = _resolve_model_for_role(role, self._settings, model, strict=True)
         effective_system = _ensure_json_instruction(system_prompt, user_prompt)
-        messages: list[dict[str, str]] = [
-            {"role": "system", "content": effective_system},
-            {"role": "user", "content": user_prompt},
-        ]
+        turn_messages: list[dict[str, str]] = [{"role": "user", "content": user_prompt}]
 
         start = self._now()
-        completion_1 = self._create_completion_with_retry(
+        raw_1, model_1, p_tokens_1, c_tokens_1 = self._execute_turn(
             model=resolved_model,
-            messages=messages,
+            instructions=effective_system,
+            messages=turn_messages,
             temperature=temperature,
         )
-        raw_1, model_1, p_tokens_1, c_tokens_1 = self._unpack_completion(
-            completion_1, resolved_model
-        )
-        cost_1 = estimate_groq_cost_usd(model_1, p_tokens_1, c_tokens_1)
+        cost_1 = estimate_llm_cost_usd(model_1, p_tokens_1, c_tokens_1)
 
         try:
             parsed, extracted = _validate_payload(raw_1, response_model)
@@ -406,27 +516,25 @@ class GroqLLMClient:
             )
         except (ValidationError, ValueError) as first_err:
             logger.info(
-                "Groq response failed validation for role=%s model=%s; running 1 repair turn",
+                "LLM response failed validation for role=%s model=%s; running 1 repair turn",
                 role,
                 model_1,
             )
             repair_prompt = _build_repair_prompt(response_model, first_err)
-            repair_messages: list[dict[str, str]] = [*messages]
+            repair_messages: list[dict[str, str]] = [*turn_messages]
             if raw_1.strip():
                 repair_messages.append({"role": "assistant", "content": raw_1})
             repair_messages.append({"role": "user", "content": repair_prompt})
 
-        completion_2 = self._create_completion_with_retry(
+        raw_2, model_2, p_tokens_2, c_tokens_2 = self._execute_turn(
             model=resolved_model,
+            instructions=effective_system,
             messages=repair_messages,
             temperature=temperature,
         )
-        raw_2, model_2, p_tokens_2, c_tokens_2 = self._unpack_completion(
-            completion_2, resolved_model
-        )
         total_prompt = p_tokens_1 + p_tokens_2
         total_completion = c_tokens_1 + c_tokens_2
-        total_cost = round(cost_1 + estimate_groq_cost_usd(model_2, p_tokens_2, c_tokens_2), 10)
+        total_cost = round(cost_1 + estimate_llm_cost_usd(model_2, p_tokens_2, c_tokens_2), 10)
         elapsed_ms = max(0, int(round((self._now() - start) * 1000)))
 
         try:
@@ -445,6 +553,9 @@ class GroqLLMClient:
             latency_ms=elapsed_ms,
             estimated_cost_usd=total_cost,
         )
+
+
+GroqLLMClient = OpenAILLMClient
 
 
 def _invoke_fake_callable(
@@ -576,7 +687,7 @@ class FakeLLMClient:
         temperature: float = 0.2,
     ) -> tuple[TModel, LLMResponse]:
         """Return deterministic validated output + telemetry with 1-turn repair simulation."""
-        resolved_model = _resolve_model_for_role(role, self._settings, model)
+        resolved_model = _resolve_model_for_role(role, self._settings, model, strict=False)
 
         self.calls.append(
             {

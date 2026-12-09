@@ -62,31 +62,177 @@ class _StubCompletions:
         return nxt
 
 
-class _StubOpenAIClient:
+class _StubResponses:
     def __init__(self, script: list[Any]) -> None:
+        self._script = list(script)
+        self.calls: list[dict[str, Any]] = []
+
+    def create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if not self._script:
+            raise AssertionError("No remaining scripted responses.")
+        nxt = self._script.pop(0)
+        if isinstance(nxt, Exception):
+            raise nxt
+        return nxt
+
+
+class _StubOpenAIClient:
+    def __init__(self, script: list[Any], *, responses_script: list[Any] | None = None) -> None:
         self.completions = _StubCompletions(script)
         self.chat = SimpleNamespace(completions=self.completions)
+        active_responses = responses_script if responses_script is not None else script
+        self.responses = _StubResponses(active_responses)
 
 
-def test_missing_groq_api_key_raises_configuration_error_without_secret_leak(
+def _modular_settings(**overrides: Any) -> Settings:
+    defaults: dict[str, Any] = {
+        "_env_file": None,
+        "LLM_BASE_URL": "https://api.example.com/v1",
+        "LLM_API_KEY": "sk-test-modular-key-123456",
+        "LLM_API_MODE": "chat_completions",
+        "LLM_ANALYST_MODEL": "custom-analyst-model",
+        "LLM_CHAIR_MODEL": "custom-chair-model",
+    }
+    defaults.update(overrides)
+    return Settings(**defaults)
+
+
+def _make_responses_obj(
+    text: str,
+    *,
+    model: str = "custom-analyst-model",
+    input_tokens: int = 100,
+    output_tokens: int = 50,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        model=model,
+        output_text=text,
+        usage=SimpleNamespace(input_tokens=input_tokens, output_tokens=output_tokens),
+    )
+
+
+def test_missing_modular_llm_config_raises_configuration_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Missing or blank GROQ_API_KEY fails loudly with LLMConfigurationError."""
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    """Missing LLM_BASE_URL, LLM_API_KEY, or models fails loudly with LLMConfigurationError."""
+    for var in (
+        "LLM_BASE_URL",
+        "GROQ_BASE_URL",
+        "LLM_API_KEY",
+        "GROQ_API_KEY",
+        "LLM_MODEL",
+        "LLM_ANALYST_MODEL",
+        "LLM_CHAIR_MODEL",
+        "GROQ_ANALYST_MODEL",
+        "GROQ_CHAIR_MODEL",
+    ):
+        monkeypatch.delenv(var, raising=False)
 
-    with pytest.raises(LLMConfigurationError, match="GROQ_API_KEY"):
+    with pytest.raises(LLMConfigurationError, match="LLM_BASE_URL"):
         GroqLLMClient(settings=Settings(_env_file=None))
 
-    with pytest.raises(LLMConfigurationError, match="GROQ_API_KEY"):
-        GroqLLMClient(settings=Settings(_env_file=None, GROQ_API_KEY="   "))
+    with pytest.raises(LLMConfigurationError, match="LLM_API_KEY"):
+        GroqLLMClient(
+            settings=Settings(_env_file=None, LLM_BASE_URL="https://api.example.com/v1")
+        )
+
+    with pytest.raises(LLMConfigurationError, match="LLM_ANALYST_MODEL"):
+        GroqLLMClient(
+            settings=Settings(
+                _env_file=None,
+                LLM_BASE_URL="https://api.example.com/v1",
+                LLM_API_KEY="sk-valid-key-12345",
+            )
+        )
+
+    with pytest.raises(LLMConfigurationError, match="LLM_CHAIR_MODEL"):
+        GroqLLMClient(
+            settings=Settings(
+                _env_file=None,
+                LLM_BASE_URL="https://api.example.com/v1",
+                LLM_API_KEY="sk-valid-key-12345",
+                LLM_ANALYST_MODEL="only-analyst-set",
+            )
+        )
+
+
+def test_responses_api_mode_and_modular_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Supports any custom OpenAI Responses API server URL and env-driven models."""
+    created_clients: list[dict[str, Any]] = []
+    stub = _StubOpenAIClient(
+        [],
+        responses_script=[
+            _make_responses_obj(
+                json.dumps({"summary": "Responses API upside", "upside_thin": False, "claims": []}),
+                model="my-custom-fast",
+                input_tokens=140,
+                output_tokens=60,
+            ),
+            _make_responses_obj(
+                json.dumps(
+                    {
+                        "plain_english_summary": "Responses API chair thesis.",
+                        "direction": "NEUTRAL",
+                        "probability_pct": 55,
+                        "horizon_weeks": 4,
+                        "forecast_statement": "55% neutral over 4 weeks.",
+                        "invalidation_triggers": ["Margin < 10%"],
+                        "disclosures": ["Educational research only."],
+                    }
+                ),
+                model="my-custom-strong",
+                input_tokens=300,
+                output_tokens=110,
+            ),
+        ],
+    )
+
+    def _fake_openai(**kwargs: Any) -> Any:
+        created_clients.append(kwargs)
+        return stub
+
+    monkeypatch.setattr(openai, "OpenAI", _fake_openai)
+    settings = _modular_settings(
+        LLM_BASE_URL="http://127.0.0.1:9090/v1",
+        LLM_API_MODE="responses",
+        LLM_ANALYST_MODEL="my-custom-fast",
+        LLM_CHAIR_MODEL="my-custom-strong",
+    )
+    llm = GroqLLMClient(settings=settings)
+
+    cat, cat_resp = llm.complete_json(
+        role="catalyst",
+        system_prompt="Analyze.",
+        user_prompt="Check TCS.",
+        response_model=CatalystBrief,
+    )
+    chr_res, chr_resp = llm.complete_json(
+        role="chair",
+        system_prompt="Synthesize.",
+        user_prompt="Decide TCS.",
+        response_model=ChairThesis,
+    )
+
+    assert len(created_clients) == 1
+    assert created_clients[0]["base_url"] == "http://127.0.0.1:9090/v1"
+    assert len(stub.responses.calls) == 2
+    assert stub.responses.calls[0]["model"] == "my-custom-fast"
+    assert stub.responses.calls[0]["text"] == {"format": {"type": "json_object"}}
+    assert stub.responses.calls[1]["model"] == "my-custom-strong"
+    assert cat.summary == "Responses API upside"
+    assert cat_resp.prompt_tokens == 140
+    assert cat_resp.completion_tokens == 60
+    assert chr_res.direction == "NEUTRAL"
+    assert chr_resp.model == "my-custom-strong"
 
 
 def test_groq_client_repr_and_errors_never_leak_api_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """repr(), str(), init errors, and invocation errors never expose GROQ_API_KEY."""
+    """repr(), str(), init errors, and invocation errors never expose API keys."""
     secret = "gsk_super_secret_key_998877"
-    settings = Settings(_env_file=None, GROQ_API_KEY=secret)
+    settings = _modular_settings(LLM_API_KEY=secret)
 
     # Real OpenAI client init is local/offline (no network requests made in __init__).
     llm = GroqLLMClient(settings=settings)
@@ -158,7 +304,10 @@ def test_groq_client_reuses_single_openai_instance(monkeypatch: pytest.MonkeyPat
         return stub_client
 
     monkeypatch.setattr(openai, "OpenAI", _fake_openai)
-    settings = Settings(_env_file=None, GROQ_API_KEY="gsk_reuse_test")
+    settings = _modular_settings(
+        LLM_BASE_URL="https://api.groq.com/openai/v1",
+        LLM_API_KEY="gsk_reuse_test",
+    )
     llm = GroqLLMClient(settings=settings)
 
     llm.complete_json(
@@ -189,7 +338,7 @@ def test_groq_client_reuses_single_openai_instance(monkeypatch: pytest.MonkeyPat
     assert len(created_clients) == 1
     assert created_clients[0]["base_url"] == "https://api.groq.com/openai/v1"
     assert created_clients[0]["api_key"] == "gsk_reuse_test"
-    assert created_clients[0]["timeout"] == 30.0
+    assert created_clients[0]["timeout"] == 45.0
     assert len(stub_client.completions.calls) == 4
 
 
@@ -229,7 +378,10 @@ def test_model_routing_and_groq_compatible_request_payload() -> None:
             ),
         ]
     )
-    settings = Settings(_env_file=None)
+    settings = _modular_settings(
+        LLM_ANALYST_MODEL="llama-3.1-8b-instant",
+        LLM_CHAIR_MODEL="llama-3.3-70b-versatile",
+    )
     llm = GroqLLMClient(settings=settings, client=stub)
 
     _, resp_cat = llm.complete_json(
@@ -265,10 +417,10 @@ def test_model_routing_and_groq_compatible_request_payload() -> None:
         model="custom-override-model",
     )
 
-    assert resp_cat.model == settings.groq_analyst_model
-    assert resp_for.model == settings.groq_analyst_model
-    assert resp_red.model == settings.groq_analyst_model
-    assert resp_chr.model == settings.groq_chair_model
+    assert resp_cat.model == "llama-3.1-8b-instant"
+    assert resp_for.model == "llama-3.1-8b-instant"
+    assert resp_red.model == "llama-3.1-8b-instant"
+    assert resp_chr.model == "llama-3.3-70b-versatile"
     assert resp_ovr.model == "custom-override-model"
 
     forbidden_keys = {"logprobs", "logit_bias", "top_logprobs", "reasoning_format"}
@@ -294,7 +446,7 @@ def test_defensive_markdown_fence_extraction() -> None:
     stub = _StubOpenAIClient(
         [_make_completion(fenced_payload, prompt_tokens=120, completion_tokens=40)]
     )
-    llm = GroqLLMClient(settings=Settings(_env_file=None), client=stub)
+    llm = GroqLLMClient(settings=_modular_settings(), client=stub)
 
     parsed, resp = llm.complete_json(
         role="catalyst",
@@ -335,7 +487,7 @@ def test_single_turn_json_repair_accumulates_telemetry() -> None:
         ]
     )
     llm = GroqLLMClient(
-        settings=Settings(_env_file=None),
+        settings=_modular_settings(LLM_ANALYST_MODEL="llama-3.1-8b-instant"),
         client=stub,
         clock_fn=lambda: next(ticks),
     )
@@ -373,7 +525,7 @@ def test_json_repair_runs_at_most_once_and_raises_parse_error() -> None:
             _make_completion(json.dumps({"summary": "Should never be reached"})),
         ]
     )
-    llm = GroqLLMClient(settings=Settings(_env_file=None), client=stub)
+    llm = GroqLLMClient(settings=_modular_settings(), client=stub)
 
     with pytest.raises(LLMJsonParseError) as exc_info:
         llm.complete_json(
@@ -396,7 +548,7 @@ def test_rate_limit_and_5xx_exponential_backoff_and_exhaustion() -> None:
 
     stub = _StubOpenAIClient([rate_err_1, rate_err_2, success])
     llm = GroqLLMClient(
-        settings=Settings(_env_file=None),
+        settings=_modular_settings(),
         client=stub,
         max_retries=2,
         base_backoff_seconds=0.5,
@@ -418,7 +570,7 @@ def test_rate_limit_and_5xx_exponential_backoff_and_exhaustion() -> None:
     srv_err = _make_status_error(openai.InternalServerError, 503, "Service unavailable")
     stub_5xx = _StubOpenAIClient([srv_err, success])
     llm_5xx = GroqLLMClient(
-        settings=Settings(_env_file=None),
+        settings=_modular_settings(),
         client=stub_5xx,
         max_retries=2,
         base_backoff_seconds=0.25,
@@ -437,7 +589,7 @@ def test_rate_limit_and_5xx_exponential_backoff_and_exhaustion() -> None:
     sleep_exhaust: list[float] = []
     stub_exhaust = _StubOpenAIClient([rate_err_1, rate_err_2, rate_err_1])
     llm_exhaust = GroqLLMClient(
-        settings=Settings(_env_file=None),
+        settings=_modular_settings(),
         client=stub_exhaust,
         max_retries=2,
         base_backoff_seconds=0.5,
@@ -458,7 +610,7 @@ def test_rate_limit_and_5xx_exponential_backoff_and_exhaustion() -> None:
     bad_req = _make_status_error(openai.BadRequestError, 400, "Unsupported param")
     stub_bad = _StubOpenAIClient([bad_req, success])
     llm_bad = GroqLLMClient(
-        settings=Settings(_env_file=None),
+        settings=_modular_settings(),
         client=stub_bad,
         max_retries=2,
         base_backoff_seconds=0.5,
@@ -495,7 +647,7 @@ def test_empty_choices_and_none_content_handling() -> None:
     empty_choices_stub = _StubOpenAIClient(
         [SimpleNamespace(model="llama-3.1-8b-instant", choices=[])]
     )
-    llm_empty = GroqLLMClient(settings=Settings(_env_file=None), client=empty_choices_stub)
+    llm_empty = GroqLLMClient(settings=_modular_settings(), client=empty_choices_stub)
     with pytest.raises(LLMInvocationError, match="no choices"):
         llm_empty.complete_json(
             role="catalyst",
@@ -518,7 +670,7 @@ def test_empty_choices_and_none_content_handling() -> None:
             ),
         ]
     )
-    llm_none = GroqLLMClient(settings=Settings(_env_file=None), client=none_then_valid_stub)
+    llm_none = GroqLLMClient(settings=_modular_settings(), client=none_then_valid_stub)
     parsed, resp = llm_none.complete_json(
         role="catalyst",
         system_prompt="Return JSON.",
@@ -532,7 +684,7 @@ def test_empty_choices_and_none_content_handling() -> None:
 
 def test_fake_llm_client_fixtures_callables_and_repair_queue() -> None:
     """FakeLLMClient satisfies LLMClient and handles mappings, callables, and repair queues."""
-    settings = Settings(_env_file=None)
+    settings = _modular_settings()
     catalyst_queue = [
         "{bad json",
         CatalystBrief(summary="Fixed after 1 repair", upside_thin=False, claims=[]),
@@ -571,12 +723,12 @@ def test_fake_llm_client_fixtures_callables_and_repair_queue() -> None:
     )
     assert cat_model.summary == "Fixed after 1 repair"
     assert len(catalyst_queue) == 2  # Original list was not mutated
-    assert cat_resp.model == settings.groq_analyst_model
+    assert cat_resp.model == "custom-analyst-model"
     assert cat_resp.prompt_tokens == 400
     assert cat_resp.completion_tokens == 200
     assert cat_resp.latency_ms == 30
     assert cat_resp.estimated_cost_usd == pytest.approx(
-        estimate_groq_cost_usd(settings.groq_analyst_model, 400, 200)
+        estimate_groq_cost_usd("custom-analyst-model", 400, 200)
     )
     assert "Required JSON schema for CatalystBrief" in fake.calls[1]["user_prompt"]
 
@@ -596,7 +748,7 @@ def test_fake_llm_client_fixtures_callables_and_repair_queue() -> None:
         response_model=ChairThesis,
     )
     assert chr_model.plain_english_summary == "chair summary"
-    assert chr_resp.model == settings.groq_chair_model
+    assert chr_resp.model == "custom-chair-model"
 
     with pytest.raises(LLMInvocationError, match="No fake response configured"):
         fake.complete_json(

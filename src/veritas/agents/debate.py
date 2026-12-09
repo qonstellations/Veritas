@@ -225,8 +225,8 @@ def _aggregate_telemetry(
     responses: Sequence[LLMResponse],
     settings: Settings,
 ) -> RunTelemetry:
-    analyst_model = settings.groq_analyst_model
-    chair_model = settings.groq_chair_model
+    analyst_model = settings.resolved_analyst_model() or "unconfigured"
+    chair_model = settings.resolved_chair_model() or "unconfigured"
     if len(responses) >= 4:
         analyst_model = responses[0].model
         chair_model = responses[-1].model
