@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, X, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ExternalLink, X, XCircle } from 'lucide-react'
 import type { EvidenceChunk, ResearchRunResult } from '../types/veritas'
 import {
   buildCitationIndexMap,
@@ -10,11 +10,14 @@ import {
   formatClaimLabel,
   formatClaimStatus,
   formatDataSource,
+  formatDateDDMMYYYY,
   formatDirectionShort,
+  formatINR,
   formatSecurityFlag,
   formatSourceTier,
   formatVolatilityLabel,
   formatVsNifty,
+  getSafeExternalUrl,
   humanizeProse,
 } from '../utils/displayFormatters'
 import { TooltipTerm } from './TooltipTerm'
@@ -109,7 +112,7 @@ export function InspectorDrawer({
               </span>
             </div>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Verdict: {formatDirectionShort(run.chair.direction)} · {run.chair.probability_pct}%
+              Decision: {formatDirectionShort(run.chair.direction)} · {run.chair.probability_pct}%
               odds ({run.chair.horizon_weeks} weeks) · Sources verified{' '}
               {run.citation_report.citation_accuracy_pct.toFixed(0)}%
             </p>
@@ -161,7 +164,7 @@ export function InspectorDrawer({
                     Final Verdict · Plain English
                   </span>
                   <span
-                    className={`text-xs font-medium ${
+                    className={`font-mono-num text-xs font-medium ${
                       run.chair.direction === 'OUTPERFORM'
                         ? 'text-[var(--state-pos)]'
                         : run.chair.direction === 'UNDERPERFORM'
@@ -180,7 +183,6 @@ export function InspectorDrawer({
                 </p>
               </div>
 
-              {/* The Numbers */}
               <div>
                 <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
                   The Numbers
@@ -189,7 +191,7 @@ export function InspectorDrawer({
                   <div className="subtle-card p-3">
                     <div className="text-xs text-[var(--text-muted)]">Share Price</div>
                     <div className="mt-1 font-mono-num text-sm text-[var(--text-primary)]">
-                      ₹{pm.last_close.toFixed(2)}
+                      {formatINR(pm.last_close)}
                     </div>
                   </div>
                   <div className="subtle-card p-3">
@@ -289,7 +291,6 @@ export function InspectorDrawer({
 
           {tab === 'debate' && (
             <div className="space-y-4">
-              {/* Fact-Check summary */}
               <div className="subtle-card p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-[var(--text-muted)]">
@@ -317,7 +318,6 @@ export function InspectorDrawer({
                 )}
               </div>
 
-              {/* Case to Buy */}
               <div className="surface-card p-4">
                 <div className="text-xs font-medium text-[var(--state-pos)]">
                   Case to Buy · The Catalyst
@@ -380,7 +380,6 @@ export function InspectorDrawer({
                 </div>
               </div>
 
-              {/* Case to Skip */}
               <div className="surface-card p-4">
                 <div className="text-xs font-medium text-[var(--state-neg)]">
                   Case to Skip · The Forensic
@@ -450,6 +449,7 @@ export function InspectorDrawer({
               {run.evidence_chunks.map((chunk: EvidenceChunk) => {
                 const isHighlighted = highlightedChunkId === chunk.chunk_id
                 const isQuarantined = chunk.security_flags.length > 0
+                const externalUrl = getSafeExternalUrl(chunk)
                 return (
                   <div
                     key={chunk.chunk_id}
@@ -489,11 +489,29 @@ export function InspectorDrawer({
                         ))}
                       </div>
                     </div>
+
                     <h4 className="mt-2 text-sm font-medium text-[var(--text-primary)]">
                       {chunk.title}
                     </h4>
-                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                      {chunk.source_name}
+                    <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                      <span>
+                        {chunk.source_name} · {formatDateDDMMYYYY(chunk.published_at)}
+                      </span>
+                      {externalUrl ? (
+                        <a
+                          href={externalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-[var(--text-primary)] hover:underline"
+                        >
+                          <span>Open original source</span>
+                          <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                        </a>
+                      ) : (
+                        <span className="chip bg-[var(--bg-subtle)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+                          Live Test Event
+                        </span>
+                      )}
                     </div>
                     <p
                       className={`mt-2 text-sm leading-relaxed ${

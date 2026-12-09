@@ -2,18 +2,22 @@ import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle, ArrowRight, CheckCircle2, Moon, ShieldAlert, Sun } from 'lucide-react'
 import {
   getHealth,
+  getStockOverview,
   getWatchlist,
   rebalancePortfolio,
   runResearch,
   runShock,
   runSimulation,
-  searchInstruments,
 } from './api/client'
+import { AnalysisProgressCard } from './components/AnalysisProgressCard'
+import { DateRangePicker } from './components/DateRangePicker'
 import { InspectorDrawer } from './components/InspectorDrawer'
 import { LandingPage } from './components/LandingPage'
 import { PortfolioView } from './components/PortfolioView'
 import { ResearchVerdictPanel } from './components/ResearchVerdictPanel'
 import { ShockModal, ShockWorkbench } from './components/ShockModal'
+import { StockOverviewCard } from './components/StockOverviewCard'
+import { StockSearchBar } from './components/StockSearchBar'
 import type {
   HealthStatus,
   PaperAllocation,
@@ -21,16 +25,21 @@ import type {
   ShockDiffResult,
   ShockInputPayload,
   SimulationResult,
+  StockOverview,
   ThemeMode,
   WatchlistInstrument,
 } from './types/veritas'
 import {
   cleanTicker,
+  daysAgoIsoDate,
   formatAsOfDate,
   formatDirectionShort,
+  formatINR,
+  formatINRWhole,
   formatPositionAction,
   formatVsNifty,
   getCompanyName,
+  todayIsoDate,
 } from './utils/displayFormatters'
 
 type RouteView = 'landing' | 'dashboard'
@@ -51,10 +60,13 @@ export function App() {
 
   const [health, setHealth] = useState<HealthStatus | null>(null)
   const [watchlist, setWatchlist] = useState<WatchlistInstrument[]>([])
-  const [selectedTicker, setSelectedTicker] = useState('HDFCBANK')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [asOf, setAsOf] = useState('2026-12-08')
+  const [selectedTicker, setSelectedTicker] = useState('RELIANCE')
+  const [endDate, setEndDate] = useState(() => todayIsoDate())
+  const [startDate, setStartDate] = useState(() => daysAgoIsoDate(30))
   const [horizonWeeks, setHorizonWeeks] = useState(4)
+
+  const [overview, setOverview] = useState<StockOverview | null>(null)
+  const [loadingOverview, setLoadingOverview] = useState(false)
 
   const [runsByTicker, setRunsByTicker] = useState<Record<string, ResearchRunResult>>({})
   const [inspectorState, setInspectorState] = useState<{
@@ -100,38 +112,47 @@ export function App() {
     getHealth()
       .then(setHealth)
       .catch(() => {
-        // Health status remains silent if server unavailable
+        // Silent if server offline
       })
 
     getWatchlist()
       .then((list) => {
         setWatchlist(list)
-        if (list.length > 0) setSelectedTicker(list[0].ticker)
+        if (list.length > 0 && !list.some((w) => w.ticker === 'RELIANCE')) {
+          setSelectedTicker(list[0].ticker)
+        }
       })
       .catch((err) => setErrorBanner(err instanceof Error ? err.message : 'Could not load stocks'))
   }, [])
 
-  const handleSearch = async () => {
-    if (!searchQuery.trim()) return
-    try {
-      const hits = await searchInstruments(searchQuery.trim())
-      if (hits.length > 0) {
-        setSelectedTicker(hits[0].ticker)
-        setWatchlist((prev) => {
-          const seen = new Set(prev.map((i) => i.ticker))
-          const merged = [...prev]
-          for (const h of hits) {
-            if (!seen.has(h.ticker)) {
-              merged.push(h)
-              seen.add(h.ticker)
-            }
-          }
-          return merged
-        })
-      }
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Could not find that stock')
+  // Fetch fast single-call Stock Overview whenever stock or endDate changes on the dashboard
+  useEffect(() => {
+    if (route !== 'dashboard' || !selectedTicker) return
+    let cancelled = false
+    setLoadingOverview(true)
+    getStockOverview(selectedTicker, endDate)
+      .then((ov) => {
+        if (!cancelled) setOverview(ov)
+      })
+      .catch(() => {
+        if (!cancelled) setOverview(null)
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOverview(false)
+      })
+    return () => {
+      cancelled = true
     }
+  }, [route, selectedTicker, endDate])
+
+  const handleSelectInstrument = (inst: WatchlistInstrument) => {
+    setSelectedTicker(inst.ticker)
+    setWatchlist((prev) => {
+      if (prev.some((w) => cleanTicker(w.ticker) === cleanTicker(inst.ticker))) {
+        return prev
+      }
+      return [...prev, inst]
+    })
   }
 
   const handleRunResearch = async (tickerToRun: string) => {
@@ -140,7 +161,7 @@ export function App() {
     try {
       const result = await runResearch({
         ticker: tickerToRun,
-        as_of: asOf,
+        as_of: endDate,
         horizon_weeks: horizonWeeks,
       })
       setRunsByTicker((prev) => ({ ...prev, [result.ticker]: result }))
@@ -154,8 +175,8 @@ export function App() {
 
   const handleRunSimulation = async (
     ticker: string,
-    startDate: string,
-    endDate: string,
+    simStart: string,
+    simEnd: string,
     stepDays: number,
   ) => {
     setLoadingSim(true)
@@ -163,8 +184,8 @@ export function App() {
     try {
       const sim = await runSimulation({
         ticker,
-        start_date: startDate,
-        end_date: endDate,
+        start_date: simStart,
+        end_date: simEnd,
         step_days: stepDays,
       })
       setSimulation(sim)
@@ -179,7 +200,7 @@ export function App() {
     setLoadingRebalance(true)
     setErrorBanner(null)
     try {
-      const alloc = await rebalancePortfolio({ tickers, as_of: asOf })
+      const alloc = await rebalancePortfolio({ tickers, as_of: endDate })
       setAllocation(alloc)
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Could not build practice portfolio')
@@ -199,7 +220,7 @@ export function App() {
       const diff = await runShock({
         baseline_run_id: baselineRunId,
         ticker: baselineRunId ? null : ticker,
-        as_of: asOf,
+        as_of: endDate,
         shock,
       })
       setShockDiff(diff)
@@ -216,7 +237,8 @@ export function App() {
   const runList = Object.values(runsByTicker)
   const activeRun = runsByTicker[selectedTicker] ?? null
   const selectedInstrument = watchlist.find((w) => w.ticker === selectedTicker) ?? null
-  const activeCompanyName = selectedInstrument?.company_name ?? cleanTicker(selectedTicker)
+  const activeCompanyName =
+    overview?.company_name ?? selectedInstrument?.company_name ?? cleanTicker(selectedTicker)
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -371,7 +393,6 @@ export function App() {
             ))}
           </div>
 
-          {/* Setup Reminder (Only if env settings missing) */}
           {health && !health.llm_configured && (
             <div className="surface-card flex flex-wrap items-start gap-3 p-4 text-xs">
               <AlertCircle
@@ -400,19 +421,17 @@ export function App() {
           {/* TAB 1: RESEARCH A STOCK */}
           {dashTab === 'research' && (
             <div className="space-y-6">
-              {/* Step 1: Pick Stock */}
+              {/* Prominent Top-Level Search + Quick Watchlist + DD/MM/YYYY Controls */}
               <section className="surface-card p-6">
-                <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-medium text-[var(--text-muted)]">Step 1</div>
-                    <h1 className="mt-1 text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
-                      Check any Indian company before putting practice money in
+                    <h1 className="text-xl font-normal tracking-[-0.02em] text-[var(--text-primary)] sm:text-2xl">
+                      Research any NSE company
                     </h1>
-                    <p className="mt-1 text-xs text-[var(--text-muted)]">
-                      See both sides of the story, check real numbers, and spot fake rumours.
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      Inspect live company numbers right away, then run the full fact-checked report.
                     </p>
                   </div>
-
                   {health?.llm_configured && (
                     <div className="chip inline-flex items-center gap-1.5 bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--state-pos)]">
                       <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -421,8 +440,17 @@ export function App() {
                   )}
                 </div>
 
+                {/* Elevated Search Bar */}
+                <div className="mt-4">
+                  <StockSearchBar
+                    watchlist={watchlist}
+                    selectedTicker={selectedTicker}
+                    onSelectInstrument={handleSelectInstrument}
+                  />
+                </div>
+
                 {/* Popular Stock Pills */}
-                <div className="mt-5 flex flex-wrap gap-1.5">
+                <div className="mt-3 flex flex-wrap gap-1.5">
                   {watchlist.slice(0, 10).map((inst) => (
                     <button
                       key={inst.ticker}
@@ -442,37 +470,20 @@ export function App() {
                   ))}
                 </div>
 
-                {/* Controls Bar */}
-                <div className="mt-4 flex flex-wrap items-center gap-2.5 hairline-t pt-4">
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="text"
-                      aria-label="Search company name or symbol"
-                      placeholder="Search any NSE stock…"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-                      className="chip w-44 bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)]"
+                {/* Date Window & Run CTA */}
+                <div className="mt-4 flex flex-wrap items-center gap-3 hairline-t pt-4">
+                  <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                    <span>Window:</span>
+                    <DateRangePicker
+                      startDate={startDate}
+                      endDate={endDate}
+                      label="Research date window"
+                      onChange={(nextStart, nextEnd) => {
+                        setStartDate(nextStart)
+                        setEndDate(nextEnd)
+                      }}
                     />
-                    <button
-                      type="button"
-                      onClick={handleSearch}
-                      className="btn-ghost px-3 py-1.5 text-xs"
-                    >
-                      Find
-                    </button>
                   </div>
-
-                  <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                    <span>Date:</span>
-                    <input
-                      type="date"
-                      aria-label="Check as of date"
-                      value={asOf}
-                      onChange={(e) => setAsOf(e.target.value)}
-                      className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
-                    />
-                  </label>
 
                   <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                     <span>Timeframe:</span>
@@ -496,18 +507,31 @@ export function App() {
                     className="btn-cta ml-auto inline-flex items-center gap-2 px-5 py-2 text-xs disabled:opacity-50"
                   >
                     <span>
-                      {loadingRun ? `Checking ${activeCompanyName}…` : `Check ${activeCompanyName}`}
+                      {loadingRun ? `Analyzing ${activeCompanyName}…` : `Analyze ${activeCompanyName}`}
                     </span>
                     <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
                 </div>
               </section>
 
-              {/* Step 2: Inline Verdict & Debate OR Starter Preview */}
-              {activeRun ? (
+              {/* Instant Persistent Stock Overview Card (Visible before, during, and after) */}
+              <StockOverviewCard
+                overview={overview}
+                loading={loadingOverview}
+                fallbackInstrument={selectedInstrument}
+                asOfDate={endDate}
+              />
+
+              {/* Gradual Fact-Driven Progress Card while report generates */}
+              {loadingRun && (
+                <AnalysisProgressCard companyName={activeCompanyName} overview={overview} />
+              )}
+
+              {/* Decision + Probability Hero Verdict & Debate */}
+              {!loadingRun && activeRun && (
                 <ResearchVerdictPanel
                   run={activeRun}
-                  companyName={getCompanyName(activeRun.ticker, watchlist)}
+                  companyName={activeCompanyName}
                   onOpenEvidence={(chunkId) =>
                     setInspectorState({
                       run: activeRun,
@@ -520,24 +544,21 @@ export function App() {
                     setShockOpen(true)
                   }}
                 />
-              ) : (
+              )}
+
+              {/* Starter Overview Preview (only before first run for this stock) */}
+              {!loadingRun && !activeRun && (
                 <section className="surface-card p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2 hairline-b pb-3">
                     <div>
                       <h2 className="text-base font-medium text-[var(--text-primary)]">
-                        Ready to check {activeCompanyName}
-                        <span className="ml-2 font-mono-num text-xs text-[var(--text-muted)]">
-                          {cleanTicker(selectedTicker)}
-                        </span>
+                        Ready for full verdict on {activeCompanyName}
                       </h2>
                       <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                        Click <strong>Check {activeCompanyName}</strong> above to get a clear answer
-                        in a few seconds.
+                        Click <strong>Analyze {activeCompanyName}</strong> above to weigh both sides
+                        using data {formatAsOfDate(endDate).toLowerCase()}.
                       </p>
                     </div>
-                    <span className="chip bg-[var(--bg-subtle)] px-2.5 py-1 text-xs text-[var(--text-muted)]">
-                      {selectedInstrument?.sector ?? 'Indian Equity'}
-                    </span>
                   </div>
 
                   <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -547,7 +568,7 @@ export function App() {
                         The Numbers
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Checks share price, profit growth, and official filings {formatAsOfDate(asOf).toLowerCase()}.
+                        Reviews price trend vs. Nifty 50, sales growth, and official filings.
                       </p>
                     </div>
                     <div className="subtle-card p-4">
@@ -555,10 +576,10 @@ export function App() {
                         2 · Both Sides
                       </div>
                       <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        Case to Buy vs. Skip
+                        Buy vs. Skip Arguments
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Argues both reasons the stock could rise and risks that could hurt it.
+                        Builds both the growth case and the risk case with linked sources.
                       </p>
                     </div>
                     <div className="subtle-card p-4">
@@ -566,21 +587,21 @@ export function App() {
                         3 · Fact-Check
                       </div>
                       <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        Filter Out Rumours
+                        Ignore Rumours &amp; Traps
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Removes weak claims, unverified tips, or tricked headlines.
+                        Throws out unverified tips or articles trying to manipulate the call.
                       </p>
                     </div>
                     <div className="subtle-card p-4">
                       <div className="text-xs font-medium text-[var(--text-muted)]">
-                        4 · Verdict
+                        4 · Decision &amp; Odds
                       </div>
                       <div className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                        Clear Practice Decision
+                        Clear Answer &amp; Sizing
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        Gives simple odds, a safe practice size, or recommends skipping.
+                        Shows exact probability %, what proves it wrong, and safe practice size.
                       </p>
                     </div>
                   </div>
@@ -596,7 +617,7 @@ export function App() {
                         Stocks Checked Today
                       </h2>
                       <p className="text-xs text-[var(--text-muted)]">
-                        Click any row to open the full details and source passages.
+                        Click any row to open full details and original source links.
                       </p>
                     </div>
                     <span className="text-xs text-[var(--text-muted)]">
@@ -638,7 +659,7 @@ export function App() {
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-right font-mono-num">
-                                ₹{run.quant_snapshot.price_metrics.last_close.toFixed(2)}
+                                {formatINR(run.quant_snapshot.price_metrics.last_close)}
                               </td>
                               <td
                                 className={`px-4 py-3 text-xs ${
@@ -659,7 +680,7 @@ export function App() {
                               </td>
                               <td className="px-4 py-3 text-right font-mono-num">
                                 {pos && pos.action === 'ALLOCATE'
-                                  ? `₹${pos.allocation_inr.toLocaleString('en-IN')}`
+                                  ? formatINRWhole(pos.allocation_inr)
                                   : formatPositionAction('NO_TRADE')}
                               </td>
                               <td className="px-4 py-3 text-right font-mono-num">

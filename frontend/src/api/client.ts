@@ -5,6 +5,7 @@ import type {
   ShockDiffResult,
   ShockInputPayload,
   SimulationResult,
+  StockOverview,
   WatchlistInstrument,
 } from '../types/veritas'
 
@@ -46,6 +47,12 @@ export function getWatchlist(): Promise<WatchlistInstrument[]> {
 export function searchInstruments(query: string): Promise<WatchlistInstrument[]> {
   const params = new URLSearchParams({ q: query })
   return requestJson<WatchlistInstrument[]>(`/api/instruments/search?${params.toString()}`)
+}
+
+export function getStockOverview(symbol: string, asOf?: string | null): Promise<StockOverview> {
+  const clean = encodeURIComponent(symbol.trim())
+  const query = asOf ? `?${new URLSearchParams({ as_of: asOf }).toString()}` : ''
+  return requestJson<StockOverview>(`/api/stocks/${clean}/overview${query}`)
 }
 
 export function runResearch(payload: {

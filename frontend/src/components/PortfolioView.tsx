@@ -6,11 +6,15 @@ import type {
 } from '../types/veritas'
 import {
   cleanTicker,
-  formatDateWindow,
+  daysAgoIsoDate,
+  formatDateRangeDDMMYYYY,
+  formatINRWhole,
   formatPositionAction,
   getCompanyName,
   humanizeProse,
+  todayIsoDate,
 } from '../utils/displayFormatters'
+import { DateRangePicker } from './DateRangePicker'
 import { EquityCurveChart } from './EquityCurveChart'
 import { TooltipTerm } from './TooltipTerm'
 
@@ -72,8 +76,8 @@ export function PortfolioView({
   onRunSimulation,
 }: PortfolioViewProps) {
   const [simTicker, setSimTicker] = useState(watchlist[0]?.ticker ?? 'HDFCBANK')
-  const [startDate, setStartDate] = useState('2026-09-15')
-  const [endDate, setEndDate] = useState('2026-12-08')
+  const [endDate, setEndDate] = useState(() => todayIsoDate())
+  const [startDate, setStartDate] = useState(() => daysAgoIsoDate(30))
   const [stepDays, setStepDays] = useState(7)
   const [selectedTickers, setSelectedTickers] = useState<string[]>(() =>
     watchlist.slice(0, 5).map((w) => w.ticker),
@@ -158,7 +162,7 @@ export function PortfolioView({
         <div className="surface-card p-4">
           <div className="text-xs text-[var(--text-muted)]">Practice Cash Left</div>
           <div className="mt-1.5 font-mono-num text-2xl text-[var(--text-primary)]">
-            ₹{cashReserveInr.toLocaleString('en-IN')}
+            {formatINRWhole(cashReserveInr)}
           </div>
         </div>
 
@@ -281,7 +285,7 @@ export function PortfolioView({
                         {(pos.weight * 100).toFixed(1)}%
                       </td>
                       <td className="px-3 py-2.5 text-right font-mono-num text-[var(--text-primary)]">
-                        ₹{pos.allocation_inr.toLocaleString('en-IN')}
+                        {formatINRWhole(pos.allocation_inr)}
                       </td>
                       <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">
                         {humanizeProse(pos.rationale)}
@@ -298,7 +302,7 @@ export function PortfolioView({
                       {(allocation.cash_weight * 100).toFixed(1)}%
                     </td>
                     <td className="px-3 py-2.5 text-right font-mono-num text-[var(--text-primary)]">
-                      ₹{allocation.cash_inr.toLocaleString('en-IN')}
+                      {formatINRWhole(allocation.cash_inr)}
                     </td>
                     <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">
                       Kept uninvested for safety
@@ -326,8 +330,7 @@ export function PortfolioView({
                             : 'text-[var(--text-primary)]'
                         }`}
                       >
-                        {sc.portfolio_impact_pct.toFixed(1)}% (₹
-                        {sc.portfolio_impact_inr.toLocaleString('en-IN')})
+                        {sc.portfolio_impact_pct.toFixed(1)}% ({formatINRWhole(sc.portfolio_impact_inr)})
                       </div>
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
                         {humanizeProse(sc.description)}
@@ -365,20 +368,14 @@ export function PortfolioView({
                 </option>
               ))}
             </select>
-            <input
-              type="date"
-              aria-label="Start date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
-            />
-            <span className="text-xs text-[var(--text-muted)]">to</span>
-            <input
-              type="date"
-              aria-label="End date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono-num text-xs text-[var(--text-primary)]"
+            <DateRangePicker
+              startDate={startDate}
+              endDate={endDate}
+              label="History check date range"
+              onChange={(nextStart, nextEnd) => {
+                setStartDate(nextStart)
+                setEndDate(nextEnd)
+              }}
             />
             <select
               aria-label="Check frequency"
@@ -404,7 +401,7 @@ export function PortfolioView({
       {simulation && (
         <EquityCurveChart
           points={simulation.points}
-          title={formatDateWindow(simulation.start_date, simulation.end_date)}
+          title={`${formatDateRangeDDMMYYYY(simulation.start_date, simulation.end_date)} Simulation`}
           companyName={getCompanyName(simulation.ticker, watchlist)}
         />
       )}

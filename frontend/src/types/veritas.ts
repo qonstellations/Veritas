@@ -30,6 +30,24 @@ export interface WatchlistInstrument {
   yfinance_symbol: string
 }
 
+export interface StockOverview {
+  ticker: string
+  company_name: string
+  instrument_key: string
+  sector: string
+  last_price: number | null
+  previous_close: number | null
+  day_change: number | null
+  day_change_pct: number | null
+  market_cap_inr_cr: number | null
+  market_cap_formatted: string | null
+  pe_ratio: number | null
+  company_description: string | null
+  logo_url: string | null
+  source: 'upstox' | 'yfinance' | 'cache'
+  as_of: string
+}
+
 export interface PriceMetrics {
   last_close: number
   return_1m_pct: number | null

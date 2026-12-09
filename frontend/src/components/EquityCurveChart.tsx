@@ -1,5 +1,5 @@
 import type { SimulationPoint } from '../types/veritas'
-import { formatHumanDate } from '../utils/displayFormatters'
+import { formatDateDDMMYYYY } from '../utils/displayFormatters'
 
 interface EquityCurveChartProps {
   points: SimulationPoint[]
@@ -133,7 +133,7 @@ export function EquityCurveChart({ points, title, companyName }: EquityCurveChar
           textAnchor="start"
           className="font-mono-num fill-[var(--text-muted)] text-[10px]"
         >
-          {formatHumanDate(points[0].as_of, true)}
+          {formatDateDDMMYYYY(points[0].as_of)}
         </text>
         <text
           x={width - padRight}
@@ -141,7 +141,7 @@ export function EquityCurveChart({ points, title, companyName }: EquityCurveChar
           textAnchor="end"
           className="font-mono-num fill-[var(--text-muted)] text-[10px]"
         >
-          {formatHumanDate(points[points.length - 1].as_of, true)}
+          {formatDateDDMMYYYY(points[points.length - 1].as_of)}
         </text>
       </svg>
     </div>

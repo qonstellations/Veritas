@@ -1,18 +1,21 @@
 import { AlertTriangle, CheckCircle2, FileSearch, ShieldAlert, XCircle } from 'lucide-react'
-import type { ResearchRunResult } from '../types/veritas'
+import type { EvidenceChunk, ResearchRunResult } from '../types/veritas'
 import {
   buildCitationIndexMap,
   cleanTicker,
   formatAsOfDate,
-  formatCitationNumber,
   formatClaimLabel,
   formatClaimStatus,
   formatDataSource,
-  formatDirectionHeadline,
+  formatDirectionHero,
+  formatForecastSubtitle,
+  formatINR,
+  formatINRWhole,
   formatVolatilityLabel,
   formatVsNifty,
   humanizeProse,
 } from '../utils/displayFormatters'
+import { SourceCitationChips } from './SourceCitationChips'
 import { TooltipTerm } from './TooltipTerm'
 
 interface ResearchVerdictPanelProps {
@@ -40,115 +43,115 @@ export function ResearchVerdictPanel({
   const struckCount = run.red_team.rejected_claim_ids.length
   const rulingByClaim = new Map(run.red_team.rulings.map((r) => [r.claim_id, r]))
   const citationMap = buildCitationIndexMap(run.evidence_chunks)
+  const chunksById = new Map<string, EvidenceChunk>(
+    run.evidence_chunks.map((c) => [c.chunk_id, c]),
+  )
 
   const claimLabelById = new Map<string, string>()
   run.catalyst.claims.forEach((c, i) => claimLabelById.set(c.claim_id, formatClaimLabel(c.claim_id, i)))
   run.forensic.claims.forEach((c, i) => claimLabelById.set(c.claim_id, formatClaimLabel(c.claim_id, i)))
 
-  const isPositive = run.chair.direction === 'OUTPERFORM'
-  const isNegative = run.chair.direction === 'UNDERPERFORM'
-  const verdictColor = isPositive
+  const prob = Math.max(0, Math.min(100, run.chair.probability_pct))
+  const decisionText = formatDirectionHero(run.chair.direction)
+  const isBuy = run.chair.direction === 'OUTPERFORM'
+  const isWait = run.chair.direction === 'NEUTRAL'
+  const decisionColor = isBuy
     ? 'text-[var(--state-pos)]'
-    : isNegative
-      ? 'text-[var(--state-neg)]'
-      : 'text-[var(--text-primary)]'
+    : isWait
+      ? 'text-[var(--text-primary)]'
+      : 'text-[var(--state-neg)]'
 
   return (
     <div className="space-y-6">
-      {/* 1. Final Verdict */}
+      {/* 1. HERO OUTPUT: Decision + Probability Percentage + Horizontal Scale + Practice Size */}
       <section className="surface-card p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4 hairline-b pb-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-[var(--text-muted)]">Final Verdict</span>
-              <span className="chip bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]">
-                {companyName}
-                <span className="ml-1.5 font-mono-num text-[var(--text-muted)]">
-                  {cleanTicker(run.ticker)}
-                </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 hairline-b pb-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-[var(--text-muted)]">Final Verdict</span>
+            <span className="chip bg-[var(--bg-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-primary)]">
+              {companyName}
+              <span className="ml-1.5 font-mono-num text-[var(--text-muted)]">
+                {cleanTicker(run.ticker)}
               </span>
-              <span className="chip bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
-                {formatAsOfDate(run.as_of)}
-              </span>
-              <span className="chip bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">
-                {formatDataSource(run.quant_snapshot.source)}
-              </span>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-baseline gap-3">
-              <h2 className={`text-2xl font-medium tracking-[-0.02em] ${verdictColor}`}>
-                {formatDirectionHeadline(run.chair.direction)}
-              </h2>
-              <span className="chip bg-[var(--bg-subtle)] px-2.5 py-1 font-mono-num text-xs font-medium text-[var(--text-primary)]">
-                {run.chair.probability_pct}% Odds · {run.chair.horizon_weeks} Weeks
-              </span>
-            </div>
+            </span>
           </div>
-
-          <div className="subtle-card min-w-[220px] px-4 py-3 text-right">
-            <div className="text-[11px] text-[var(--text-muted)]">
-              Safe Practice Size (of ₹10,00,000)
-            </div>
-            <div className="mt-1 font-mono-num text-xl font-medium text-[var(--text-primary)]">
-              {pos && pos.action === 'ALLOCATE'
-                ? `₹${pos.allocation_inr.toLocaleString('en-IN')}`
-                : '₹0 (Skip)'}
-            </div>
-            <div className="text-xs text-[var(--text-muted)]">
-              {pos && pos.action === 'ALLOCATE'
-                ? `${(pos.weight * 100).toFixed(1)}% of practice budget · 20% limit`
-                : 'Kept in cash for safety'}
-            </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+            <span>{formatAsOfDate(run.as_of)}</span>
+            <span>·</span>
+            <span>{formatDataSource(run.quant_snapshot.source)}</span>
           </div>
         </div>
 
-        {/* Plain English Explanation */}
-        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-8">
-            <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              Summary in Plain English
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--text-primary)]">
-              {humanizeProse(run.chair.plain_english_summary, citationMap)}
-            </p>
-            <p className="mt-2 text-xs text-[var(--text-muted)]">
-              {humanizeProse(run.chair.forecast_statement, citationMap)}
-            </p>
-
-            {run.chair.cited_chunk_ids.length > 0 && (
-              <div className="mt-4 flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-xs text-[var(--text-muted)]">Sources used:</span>
-                {run.chair.cited_chunk_ids.map((cid) => (
-                  <button
-                    key={cid}
-                    type="button"
-                    onClick={() => onOpenEvidence(cid)}
-                    className="chip bg-[var(--bg-subtle)] px-2 py-0.5 font-mono-num text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]"
+        <div className="mt-5 grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+          {/* Primary Hero Block: Probability % + Decision + Horizontal Scale */}
+          <div className="lg:col-span-8 flex flex-col justify-between">
+            <div>
+              <div className="flex flex-wrap items-baseline gap-4">
+                <span
+                  className={`font-mono-num text-5xl font-medium tracking-[-0.03em] sm:text-6xl ${decisionColor}`}
+                >
+                  {prob}%
+                </span>
+                <div>
+                  <span
+                    className={`chip inline-block bg-[var(--bg-subtle)] px-3 py-1 text-base font-medium ${decisionColor}`}
                   >
-                    {formatCitationNumber(cid, citationMap)}
-                  </button>
-                ))}
+                    {decisionText}
+                  </span>
+                  <p className="mt-1.5 text-sm text-[var(--text-primary)]">
+                    {formatForecastSubtitle(
+                      run.chair.direction,
+                      prob,
+                      run.chair.horizon_weeks,
+                    )}
+                  </p>
+                </div>
               </div>
-            )}
+
+              {/* Clean Horizontal Probability Scale (<45% Skip · 45–54% Wait · 55%+ Buy) */}
+              <div className="mt-5">
+                <div className="relative h-2.5 w-full overflow-hidden rounded-[4px] bg-[var(--bg-subtle)] hairline">
+                  <div className="flex h-full w-full">
+                    <div className="h-full border-r border-[var(--border)] bg-[var(--state-neg)]/15" style={{ width: '45%' }} />
+                    <div className="h-full border-r border-[var(--border)] bg-[var(--text-muted)]/15" style={{ width: '10%' }} />
+                    <div className="h-full bg-[var(--state-pos)]/18" style={{ width: '45%' }} />
+                  </div>
+                  <div
+                    aria-label={`Exact probability marker at ${prob}%`}
+                    className="absolute top-0 bottom-0 w-1 -translate-x-1/2 bg-[var(--text-primary)]"
+                    style={{ left: `${prob}%` }}
+                  />
+                </div>
+                <div className="mt-1.5 flex justify-between font-mono-num text-[11px] text-[var(--text-muted)]">
+                  <span>0% · &lt;45% Skip</span>
+                  <span>45–54% Wait</span>
+                  <span>55%+ Buy · 100%</span>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="lg:col-span-4 space-y-3">
-            <div className="subtle-card p-4">
-              <div className="text-xs font-medium text-[var(--text-primary)]">
-                What would change our mind?
+          {/* Paired Practice Allocation Card */}
+          <div className="lg:col-span-4 subtle-card flex flex-col justify-between p-4">
+            <div>
+              <div className="text-xs text-[var(--text-muted)]">
+                Safe Practice Allocation (of {formatINRWhole(1_000_000)})
               </div>
-              <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
-                {run.chair.invalidation_triggers.map((trig, idx) => (
-                  <li key={idx}>• {humanizeProse(trig, citationMap)}</li>
-                ))}
-              </ul>
+              <div className="mt-2 font-mono-num text-3xl font-medium text-[var(--text-primary)]">
+                {pos && pos.action === 'ALLOCATE' ? formatINRWhole(pos.allocation_inr) : '₹0'}
+              </div>
+              <div className="mt-1 text-xs text-[var(--text-muted)]">
+                {pos && pos.action === 'ALLOCATE'
+                  ? `${(pos.weight * 100).toFixed(1)}% of practice budget (20% safety cap)`
+                  : 'Kept in cash — not risked on this setup'}
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => onOpenEvidence()}
-                className="btn-ghost inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs"
+                className="btn-ghost inline-flex flex-1 items-center justify-center gap-1.5 bg-[var(--bg-surface)] px-3 py-2 text-xs"
               >
                 <FileSearch className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>Read {run.evidence_chunks.length} Sources</span>
@@ -164,6 +167,41 @@ export function ResearchVerdictPanel({
             </div>
           </div>
         </div>
+
+        {/* Summary & What Could Change Our Mind */}
+        <div className="mt-6 grid grid-cols-1 gap-6 hairline-t pt-5 lg:grid-cols-12">
+          <div className="lg:col-span-8">
+            <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
+              Why we think this
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--text-primary)]">
+              {humanizeProse(run.chair.plain_english_summary, citationMap)}
+            </p>
+
+            {run.chair.cited_chunk_ids.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <span className="text-xs text-[var(--text-muted)]">Key sources cited:</span>
+                <SourceCitationChips
+                  chunkIds={run.chair.cited_chunk_ids}
+                  chunksById={chunksById}
+                  citationMap={citationMap}
+                  onInspectInDrawer={(cid) => onOpenEvidence(cid)}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-4 subtle-card p-4">
+            <div className="text-xs font-medium text-[var(--text-primary)]">
+              What would change our mind?
+            </div>
+            <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
+              {run.chair.invalidation_triggers.map((trig, idx) => (
+                <li key={idx}>• {humanizeProse(trig, citationMap)}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
       </section>
 
       {/* 2. The Numbers */}
@@ -175,7 +213,7 @@ export function ResearchVerdictPanel({
           <div className="surface-card p-3.5">
             <div className="text-xs text-[var(--text-muted)]">Share Price</div>
             <div className="mt-1 font-mono-num text-lg text-[var(--text-primary)]">
-              ₹{pm.last_close.toFixed(2)}
+              {formatINR(pm.last_close)}
             </div>
             <div className="mt-1 text-[11px] text-[var(--text-muted)]">Latest closing price</div>
           </div>
@@ -297,17 +335,13 @@ export function ResearchVerdictPanel({
                       {humanizeProse(claim.statement, citationMap)}
                     </p>
                     {claim.cited_chunk_ids.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {claim.cited_chunk_ids.map((cid) => (
-                          <button
-                            key={cid}
-                            type="button"
-                            onClick={() => onOpenEvidence(cid)}
-                            className="chip bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono-num text-[10px] text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]"
-                          >
-                            {formatCitationNumber(cid, citationMap)}
-                          </button>
-                        ))}
+                      <div className="mt-2">
+                        <SourceCitationChips
+                          chunkIds={claim.cited_chunk_ids}
+                          chunksById={chunksById}
+                          citationMap={citationMap}
+                          onInspectInDrawer={(cid) => onOpenEvidence(cid)}
+                        />
                       </div>
                     )}
                   </div>
@@ -353,17 +387,13 @@ export function ResearchVerdictPanel({
                       {humanizeProse(claim.statement, citationMap)}
                     </p>
                     {claim.cited_chunk_ids.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {claim.cited_chunk_ids.map((cid) => (
-                          <button
-                            key={cid}
-                            type="button"
-                            onClick={() => onOpenEvidence(cid)}
-                            className="chip bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono-num text-[10px] text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]"
-                          >
-                            {formatCitationNumber(cid, citationMap)}
-                          </button>
-                        ))}
+                      <div className="mt-2">
+                        <SourceCitationChips
+                          chunkIds={claim.cited_chunk_ids}
+                          chunksById={chunksById}
+                          citationMap={citationMap}
+                          onInspectInDrawer={(cid) => onOpenEvidence(cid)}
+                        />
                       </div>
                     )}
                   </div>
