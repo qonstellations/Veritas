@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "upstox": {
+      "commit": "1ae72b1a59e80ae43c890ffec525de05ee0fa86c",
+      "computedHash": "c1b3b011232703c7c1dea17db0bbcb26971b36c6558941e79d659d300dc3f35f",
+      "skillPath": "skills/upstox/SKILL.md",
+      "source": "upstox/upstox-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
