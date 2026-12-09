@@ -136,6 +136,51 @@ body {
   border-radius: 4px;
 }
 
+@keyframes veritasProgressFlow {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 48px 0;
+  }
+}
+
+.progress-flow-track {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.progress-flow-fill {
+  background-color: var(--text-primary);
+  background-image: linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.22) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.22) 50%,
+    rgba(255, 255, 255, 0.22) 75%,
+    transparent 75%,
+    transparent
+  );
+  background-size: 24px 24px;
+  animation: veritasProgressFlow 0.85s linear infinite;
+}
+
+[data-theme='dark'] .progress-flow-fill {
+  background-image: linear-gradient(
+    -45deg,
+    rgba(0, 0, 0, 0.28) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(0, 0, 0, 0.28) 50%,
+    rgba(0, 0, 0, 0.28) 75%,
+    transparent 75%,
+    transparent
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .btn-cta,
   .btn-ink,
@@ -146,5 +191,8 @@ body {
   .btn-ink:active:not(:disabled),
   .btn-ghost:active:not(:disabled) {
     transform: none;
+  }
+  .progress-flow-fill {
+    animation: none;
   }
 }

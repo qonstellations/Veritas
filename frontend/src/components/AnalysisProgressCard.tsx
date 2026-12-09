@@ -65,19 +65,24 @@ export function AnalysisProgressCard({
 }: AnalysisProgressCardProps) {
   const [progress, setProgress] = useState(8)
   const [factIdx, setFactIdx] = useState(0)
+  const [elapsedSec, setElapsedSec] = useState(0)
 
   const facts = useMemo(() => buildDynamicFacts(companyName, overview), [companyName, overview])
 
   useEffect(() => {
+    const startMs = Date.now()
     const progressTimer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startMs) / 1000))
       setProgress((prev) => {
-        if (prev >= 94) return 94
-        const step = prev < 30 ? 6 : prev < 65 ? 4 : 2
-        return Math.min(94, prev + step)
+        if (prev >= 99) return 99
+        // Continuous forward glide: steady climb early, gentle crawl 88 -> 99 so bar never looks frozen
+        const step =
+          prev < 30 ? 4.2 : prev < 60 ? 3.0 : prev < 85 ? 1.6 : prev < 94 ? 0.7 : 0.25
+        return Math.min(99, Number((prev + step).toFixed(2)))
       })
-    }, 450)
+    }, 320)
     return () => window.clearInterval(progressTimer)
-  }, [])
+  }, [companyName])
 
   useEffect(() => {
     setFactIdx(0)
@@ -89,8 +94,12 @@ export function AnalysisProgressCard({
   }, [facts])
 
   let activeStage = STAGES[0].label
-  for (const s of STAGES) {
-    if (progress >= s.minPct) activeStage = s.label
+  if (progress >= 95) {
+    activeStage = 'Finalizing verified thesis & citations…'
+  } else {
+    for (const s of STAGES) {
+      if (progress >= s.minPct) activeStage = s.label
+    }
   }
 
   return (
@@ -102,15 +111,18 @@ export function AnalysisProgressCard({
           </div>
           <h3 className="mt-1 text-base font-medium text-[var(--text-primary)]">{activeStage}</h3>
         </div>
-        <span className="font-mono-num text-sm font-medium text-[var(--text-primary)]">
-          {progress}%
-        </span>
+        <div className="flex items-center gap-2.5">
+          <span className="font-mono-num text-xs text-[var(--text-muted)]">{elapsedSec}s</span>
+          <span className="font-mono-num text-sm font-medium text-[var(--text-primary)]">
+            {Math.round(progress)}%
+          </span>
+        </div>
       </div>
 
-      {/* Horizontal Gradual Progress Bar */}
-      <div className="mt-3 h-2 w-full overflow-hidden rounded-[4px] bg-[var(--bg-subtle)] hairline">
+      {/* Thicker Flowing Forward Progress Bar */}
+      <div className="progress-flow-track mt-3.5 h-3.5 w-full">
         <div
-          className="h-full bg-[var(--text-primary)] transition-[width] duration-500 ease-out"
+          className="progress-flow-fill h-full rounded-full transition-[width] duration-300 ease-linear"
           style={{ width: `${progress}%` }}
         />
       </div>

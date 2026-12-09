@@ -253,5 +253,26 @@ export interface ShockInputPayload {
   title?: string | null
   source_name?: string | null
   source_tier?: SourceTier
+  url?: string | null
   passage_text?: string | null
+}
+
+export type ShockParseMode = 'url' | 'document' | 'text'
+
+export interface ShockParseResult {
+  headline: string
+  source_name: string
+  source_tier: SourceTier
+  url: string | null
+  passage_text: string
+  detected_format: string
+  warnings: string[]
+}
+
+export interface PortfolioCustomization {
+  paper_capital_inr: number
+  max_single_position_weight: number
+  max_sector_weight: number
+  max_drawdown_limit: number
+  min_conviction_for_trade: number
 }

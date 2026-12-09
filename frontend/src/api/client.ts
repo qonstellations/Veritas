@@ -4,6 +4,8 @@ import type {
   ResearchRunResult,
   ShockDiffResult,
   ShockInputPayload,
+  ShockParseMode,
+  ShockParseResult,
   SimulationResult,
   StockOverview,
   WatchlistInstrument,
@@ -66,6 +68,19 @@ export function runResearch(payload: {
   })
 }
 
+export function parseShockSource(payload: {
+  mode: ShockParseMode
+  url?: string
+  filename?: string
+  content_base64?: string
+  text?: string
+}): Promise<ShockParseResult> {
+  return requestJson<ShockParseResult>('/api/shock/parse', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
 export function runShock(payload: {
   baseline_run_id?: string | null
   ticker?: string | null
@@ -81,6 +96,12 @@ export function runShock(payload: {
 export function rebalancePortfolio(payload: {
   tickers?: string[]
   as_of?: string | null
+  horizon_weeks?: number
+  paper_capital_inr?: number
+  max_single_position_weight?: number
+  max_sector_weight?: number
+  max_drawdown_limit?: number
+  min_conviction_for_trade?: number
 }): Promise<PaperAllocation> {
   return requestJson<PaperAllocation>('/api/portfolio/rebalance', {
     method: 'POST',
@@ -93,6 +114,7 @@ export function runSimulation(payload: {
   start_date: string
   end_date: string
   step_days?: number
+  initial_capital_inr?: number
 }): Promise<SimulationResult> {
   return requestJson<SimulationResult>('/api/simulation/run', {
     method: 'POST',

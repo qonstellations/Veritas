@@ -15,6 +15,7 @@ interface DateRangePickerProps {
   endDate: string
   onChange: (nextStart: string, nextEnd: string) => void
   label?: string
+  prominent?: boolean
 }
 
 const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
@@ -38,6 +39,7 @@ export function DateRangePicker({
   endDate,
   onChange,
   label = 'Date Range',
+  prominent = false,
 }: DateRangePickerProps) {
   const [open, setOpen] = useState(false)
   const [selectingPhase, setSelectingPhase] = useState<'start' | 'end'>('start')
@@ -162,9 +164,16 @@ export function DateRangePicker({
         aria-label={label}
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="chip inline-flex items-center gap-2 bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+        className={
+          prominent
+            ? 'inline-flex items-center gap-2.5 rounded-[8px] border border-[var(--text-primary)] bg-[var(--bg-subtle)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:opacity-90'
+            : 'chip inline-flex items-center gap-2 bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+        }
       >
-        <Calendar className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
+        <Calendar
+          className={prominent ? 'h-4 w-4 text-[var(--text-primary)]' : 'h-3.5 w-3.5 text-[var(--text-muted)]'}
+          strokeWidth={1.75}
+        />
         <span className="font-mono-num">{formatDateRangeDDMMYYYY(startDate, endDate)}</span>
       </button>
 

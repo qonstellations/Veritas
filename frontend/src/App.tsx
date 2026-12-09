@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle, ArrowRight, CheckCircle2, Moon, ShieldAlert, Sun } from 'lucide-react'
+import { AlertCircle, ArrowRight, CheckCircle2, Moon, Sun } from 'lucide-react'
 import {
   getHealth,
   getStockOverview,
@@ -21,6 +21,7 @@ import { StockSearchBar } from './components/StockSearchBar'
 import type {
   HealthStatus,
   PaperAllocation,
+  PortfolioCustomization,
   ResearchRunResult,
   ShockDiffResult,
   ShockInputPayload,
@@ -63,7 +64,15 @@ export function App() {
   const [selectedTicker, setSelectedTicker] = useState('RELIANCE')
   const [endDate, setEndDate] = useState(() => todayIsoDate())
   const [startDate, setStartDate] = useState(() => daysAgoIsoDate(30))
-  const [horizonWeeks, setHorizonWeeks] = useState(4)
+
+  // Derive forecast horizon cleanly from the selected Date Window (default 4 weeks for Today/1M)
+  const windowDiffDays = Math.round(
+    (new Date(endDate).getTime() - new Date(startDate).getTime()) / 86400000,
+  )
+  const horizonWeeks =
+    Number.isFinite(windowDiffDays) && windowDiffDays > 1
+      ? Math.max(1, Math.min(52, Math.round(windowDiffDays / 7)))
+      : 4
 
   const [overview, setOverview] = useState<StockOverview | null>(null)
   const [loadingOverview, setLoadingOverview] = useState(false)
@@ -178,6 +187,7 @@ export function App() {
     simStart: string,
     simEnd: string,
     stepDays: number,
+    capitalInr?: number,
   ) => {
     setLoadingSim(true)
     setErrorBanner(null)
@@ -187,6 +197,7 @@ export function App() {
         start_date: simStart,
         end_date: simEnd,
         step_days: stepDays,
+        initial_capital_inr: capitalInr,
       })
       setSimulation(sim)
     } catch (err) {
@@ -196,11 +207,16 @@ export function App() {
     }
   }
 
-  const handleRebalance = async (tickers: string[]) => {
+  const handleRebalance = async (tickers: string[], config?: PortfolioCustomization) => {
     setLoadingRebalance(true)
     setErrorBanner(null)
     try {
-      const alloc = await rebalancePortfolio({ tickers, as_of: endDate })
+      const alloc = await rebalancePortfolio({
+        tickers,
+        as_of: endDate,
+        horizon_weeks: horizonWeeks,
+        ...(config ?? {}),
+      })
       setAllocation(alloc)
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Could not build practice portfolio')
@@ -311,18 +327,6 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setShockError(null)
-                setShockOpen(true)
-              }}
-              className="btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
-            >
-              <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>Test News Event</span>
-            </button>
-
             <button
               type="button"
               aria-label={`Switch to ${theme === 'light' ? 'AMOLED dark' : 'Warm Paper light'} theme`}
@@ -471,34 +475,25 @@ export function App() {
                 </div>
 
                 {/* Date Window & Run CTA */}
-                <div className="mt-4 flex flex-wrap items-center gap-3 hairline-t pt-4">
-                  <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                    <span>Window:</span>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 hairline-t pt-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-xs font-medium uppercase tracking-wider text-[var(--text-primary)]">
+                      Analysis Window
+                    </span>
                     <DateRangePicker
                       startDate={startDate}
                       endDate={endDate}
                       label="Research date window"
+                      prominent
                       onChange={(nextStart, nextEnd) => {
                         setStartDate(nextStart)
                         setEndDate(nextEnd)
                       }}
                     />
+                    <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                      {horizonWeeks}-week forecast horizon
+                    </span>
                   </div>
-
-                  <label className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                    <span>Timeframe:</span>
-                    <select
-                      aria-label="Forecast timeframe"
-                      value={horizonWeeks}
-                      onChange={(e) => setHorizonWeeks(Number(e.target.value))}
-                      className="chip bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-                    >
-                      <option value={2}>2 Weeks</option>
-                      <option value={4}>4 Weeks</option>
-                      <option value={8}>8 Weeks</option>
-                      <option value={12}>12 Weeks</option>
-                    </select>
-                  </label>
 
                   <button
                     type="button"
@@ -735,6 +730,7 @@ export function App() {
               simulation={simulation}
               loadingRebalance={loadingRebalance}
               loadingSim={loadingSim}
+              onAddInstrument={handleSelectInstrument}
               onRebalance={handleRebalance}
               onRunSimulation={handleRunSimulation}
             />

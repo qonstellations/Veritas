@@ -9,30 +9,23 @@ interface StockSearchBarProps {
   watchlist: WatchlistInstrument[]
   selectedTicker: string
   onSelectInstrument: (inst: WatchlistInstrument) => void
-}
-
-const DOMAIN_HINTS: Record<string, string> = {
-  HDFCBANK: 'hdfcbank.com',
-  ICICIBANK: 'icicibank.com',
-  TCS: 'tcs.com',
-  INFY: 'infosys.com',
-  RELIANCE: 'ril.com',
-  LT: 'larsentoubro.com',
-  BHARTIARTL: 'airtel.in',
-  ITC: 'itcportal.com',
-  HINDUNILVR: 'hul.co.in',
-  SUNPHARMA: 'sunpharma.com',
+  placeholder?: string
+  enableShortcut?: boolean
 }
 
 function logoHintUrl(ticker: string): string | null {
-  const domain = DOMAIN_HINTS[cleanTicker(ticker).toUpperCase()]
-  return domain ? `https://www.google.com/s2/favicons?domain=${domain}&sz=128` : null
+  const sym = cleanTicker(ticker).toUpperCase()
+  return sym && /^[A-Z0-9]+$/.test(sym)
+    ? `https://assets-netstorage.groww.in/stock-assets/logos2/${sym}.png`
+    : null
 }
 
 export function StockSearchBar({
   watchlist,
   selectedTicker,
   onSelectInstrument,
+  placeholder = 'Search any NSE stock — Reliance, TCS, HDFC Bank...',
+  enableShortcut = true,
 }: StockSearchBarProps) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
@@ -43,7 +36,7 @@ export function StockSearchBar({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (enableShortcut && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const tag = (document.activeElement?.tagName ?? '').toUpperCase()
         if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
           e.preventDefault()
@@ -122,7 +115,7 @@ export function StockSearchBar({
           role="combobox"
           aria-expanded={open}
           aria-label="Search any NSE stock"
-          placeholder="Search any NSE stock — Reliance, TCS, HDFC Bank..."
+          placeholder={placeholder}
           value={query}
           onFocus={() => setOpen(true)}
           onChange={(e) => {
@@ -137,12 +130,14 @@ export function StockSearchBar({
           }}
           className="w-full bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
         />
-        <kbd
-          aria-hidden="true"
-          className="chip hidden bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-num text-[11px] text-[var(--text-muted)] sm:inline-block"
-        >
-          /
-        </kbd>
+        {enableShortcut && (
+          <kbd
+            aria-hidden="true"
+            className="chip hidden bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-num text-[11px] text-[var(--text-muted)] sm:inline-block"
+          >
+            /
+          </kbd>
+        )}
       </div>
 
       {open && (
