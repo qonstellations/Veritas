@@ -18,20 +18,20 @@
   - **Files:** `src/veritas/schemas/market.py`, `src/veritas/schemas/evidence.py`, `src/veritas/schemas/debate.py`, `src/veritas/schemas/portfolio.py`, `tests/test_schemas.py`
   - **Verify:** `uv run pytest tests/test_schemas.py`
 
-- [ ] **Task 1.3: Watchlist registry, SQLite TTL cache, and Upstox/yfinance market-data client**
+- [x] **Task 1.3: Watchlist registry, SQLite TTL cache, and Upstox/yfinance market-data client**
   - **Description:** Define the curated 10-stock multi-sector Nifty 50 watchlist + `NSE_INDEX|Nifty 50` benchmark; implement SQLite TTL caching; build read-only Upstox REST wrapper (`HistoryV3Api.get_historical_candle_data1`, `MarketQuoteV3Api`, `InstrumentsApi.search_instrument`, `FundamentalsApi`) with ascending candle sort, `as_of` filtering, and automatic fallback to `yfinance` (`.NS` / `^NSEI`) and local snapshot fixtures on `401`/`429`/missing token.
   - **Acceptance:** No forbidden Upstox APIs imported or called; candles sorted ascending; `source` accurately tagged (`upstox` | `yfinance` | `cache`); fallback triggers automatically on mocked `401`/`429`.
   - **Files:** `src/veritas/data/watchlist.py`, `src/veritas/data/cache.py`, `src/veritas/data/upstox_client.py`, `src/veritas/data/market_data.py`, `data/snapshots/`, `tests/test_market_data.py`
   - **Verify:** `uv run pytest tests/test_market_data.py`
 
-- [ ] **Task 1.4: Deterministic Python `QuantSnapshot` calculator**
+- [x] **Task 1.4: Deterministic Python `QuantSnapshot` calculator**
   - **Description:** Compute `last_close`, `return_1m_pct`, `return_3m_pct`, `vs_nifty50_3m_pct`, `annualized_volatility_30d`, `volume_ratio_20d`, and `as_of`-bounded `Fundamentals` deterministically from sorted candle series.
   - **Acceptance:** Calculations handle missing/short series cleanly, strictly exclude candles/fundamentals after `as_of`, and match hand-calculated reference fixtures.
   - **Files:** `src/veritas/data/quant.py`, `tests/test_quant.py`
   - **Verify:** `uv run pytest tests/test_quant.py`
 
 ### Checkpoint: Phase 1
-- [ ] All Phase 1 tests pass offline (`uv run pytest tests/test_schemas.py tests/test_market_data.py tests/test_quant.py`) and no forbidden Upstox SDK APIs exist in codebase (`rg "OrderApi|PortfolioApi|WebsocketApi|update_kill_switch|PostTradeApi" src/` returns empty).
+- [x] All Phase 1 tests pass offline (`uv run pytest tests/test_schemas.py tests/test_market_data.py tests/test_quant.py`) and no forbidden Upstox SDK APIs exist in codebase (`rg "OrderApi|PortfolioApi|WebsocketApi|update_kill_switch|PostTradeApi" src/` returns empty).
 
 ---
 
