@@ -766,7 +766,17 @@ def format_untrusted_evidence_block(chunks: Sequence[EvidenceChunk]) -> str:
                 f'title="{_escape_xml_attr(chunk.title)}"',
             ]
         )
-        body = _escape_xml_text(chunk.passage_text)
+        passage = chunk.passage_text.strip()
+        title = chunk.title.strip()
+        if title and passage.startswith(title) and len(passage) > len(title) + 2:
+            trimmed = passage[len(title) :].lstrip(" .:-")
+            if trimmed:
+                passage = trimmed
+        # Trim oversized boilerplate macro/RSS blobs in LLM prompts without mutating stored chunks.
+        if chunk.doc_type == "macro_release" and not chunk.ingested_via.startswith("judge_shock:"):
+            if len(passage) > 420:
+                passage = passage[:420].rsplit(" ", 1)[0].strip() + "..."
+        body = _escape_xml_text(passage)
         lines.append(f"  <evidence {attrs}>{body}</evidence>")
     lines.append("</untrusted_evidence_store>")
     return "\n".join(lines)

@@ -21,6 +21,7 @@ from veritas.agents.prompts import (
 )
 from veritas.agents.verifier import verify_debate_citations
 from veritas.config import Settings, get_settings
+from veritas.data.evidence import select_key_evidence_chunks
 from veritas.schemas.debate import (
     AgentClaim,
     CatalystBrief,
@@ -261,12 +262,17 @@ class DebateOrchestrator:
     ) -> DebateRunOutput:
         """Execute the full 4-persona adversarial pipeline and citation audit."""
         sanitized_chunks = sanitize_evidence_chunks(evidence_chunks)
+        focused_chunks = select_key_evidence_chunks(
+            sanitized_chunks,
+            ticker=quant_snapshot.ticker,
+            limit=30,
+        )
         responses: list[LLMResponse] = []
 
         catalyst_raw, cat_resp = self.llm_client.complete_json(
             role="catalyst",
             system_prompt=CATALYST_SYSTEM_PROMPT,
-            user_prompt=build_catalyst_user_prompt(quant_snapshot, sanitized_chunks),
+            user_prompt=build_catalyst_user_prompt(quant_snapshot, focused_chunks),
             response_model=CatalystBrief,
         )
         responses.append(cat_resp)
@@ -277,7 +283,11 @@ class DebateOrchestrator:
         forensic_raw, for_resp = self.llm_client.complete_json(
             role="forensic",
             system_prompt=FORENSIC_SYSTEM_PROMPT,
-            user_prompt=build_forensic_user_prompt(quant_snapshot, sanitized_chunks),
+            user_prompt=build_forensic_user_prompt(
+                quant_snapshot,
+                focused_chunks,
+                catalyst=catalyst,
+            ),
             response_model=ForensicBrief,
         )
         responses.append(for_resp)
@@ -290,7 +300,7 @@ class DebateOrchestrator:
             system_prompt=RED_TEAM_SYSTEM_PROMPT,
             user_prompt=build_red_team_user_prompt(
                 quant_snapshot,
-                sanitized_chunks,
+                focused_chunks,
                 catalyst,
                 forensic,
             ),
@@ -309,6 +319,24 @@ class DebateOrchestrator:
             for c in sanitized_chunks
             if "prompt_injection_suspected" not in c.security_flags
         ]
+        surviving_cited = {
+            cid
+            for claim in surviving_claims
+            for cid in claim.cited_chunk_ids
+        }
+        chair_chunks = [
+            c
+            for c in safe_chunks
+            if c.chunk_id in surviving_cited
+            or c.doc_type in {"quarterly_filing", "corporate_action"}
+            or c.ingested_via.startswith("judge_shock:")
+        ]
+        if not chair_chunks:
+            chair_chunks = select_key_evidence_chunks(
+                safe_chunks,
+                ticker=quant_snapshot.ticker,
+                limit=15,
+            )
 
         chair_raw, chair_resp = self.llm_client.complete_json(
             role="chair",
@@ -317,7 +345,7 @@ class DebateOrchestrator:
                 quant_snapshot,
                 surviving_claims,
                 red_team,
-                safe_chunks,
+                chair_chunks,
                 horizon_weeks=horizon_weeks,
             ),
             response_model=ChairThesis,

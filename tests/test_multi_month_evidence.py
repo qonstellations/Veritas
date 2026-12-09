@@ -6,15 +6,27 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+from veritas.agents.debate import DebateOrchestrator
+from veritas.agents.llm import LLMResponse
 from veritas.config import Settings
 from veritas.data.cache import TTLCache
-from veritas.data.evidence import EvidenceStore, compute_evidence_budget
+from veritas.data.evidence import EvidenceStore, compute_evidence_budget, select_key_evidence_chunks
 from veritas.data.news_sources import (
     NewsSourceFetcher,
     split_date_range_monthly,
 )
 from veritas.data.upstox_client import ReadOnlyUpstoxClient
+from veritas.schemas.debate import (
+    AgentClaim,
+    CatalystBrief,
+    ChairThesis,
+    ForensicBrief,
+    RedTeamAudit,
+    RedTeamRuling,
+)
 from veritas.schemas.evidence import EvidenceChunk, ShockInput
+from veritas.schemas.market import Fundamentals, PriceMetrics, QuantSnapshot
+from veritas.security.sanitizer import format_untrusted_evidence_block
 
 
 def test_split_date_range_monthly_and_dynamic_budget() -> None:
@@ -157,3 +169,209 @@ def test_time_stratified_budget_preserves_pinned_and_spans_six_months(tmp_path: 
         c.published_at.month for c in bundle.chunks if c.doc_type == "news_article"
     }
     assert {7, 8, 9, 10, 11, 12}.issubset(news_months)
+
+
+def test_select_key_evidence_chunks_dedupes_topics_and_strips_dup_title() -> None:
+    pub = datetime(2026, 12, 8, 9, 0, tzinfo=UTC)
+    filing = EvidenceChunk(
+        chunk_id="REL_Q2",
+        doc_id="doc_q2",
+        ticker="RELIANCE",
+        doc_type="quarterly_filing",
+        title="Reliance Q2 FY27 Results",
+        source_name="BSE Filing",
+        source_tier="tier_1_verified",
+        url="https://www.bseindia.com/q2",
+        published_at=pub,
+        ingested_via="filings_seed",
+        passage_text="Revenue rose 9.8% YoY with Jio ARPU improving to ₹211.",
+    )
+    dup1 = EvidenceChunk(
+        chunk_id="dup1",
+        doc_id="d_dup1",
+        ticker="RELIANCE",
+        doc_type="news_article",
+        title="Reliance Jio expands 5G broadband footprint across metro cities",
+        source_name="Livemint",
+        source_tier="tier_2_media",
+        url="https://livemint.com/1",
+        published_at=pub,
+        ingested_via="google_news_rss",
+        passage_text=(
+            "Reliance Jio expands 5G broadband footprint across metro cities. "
+            "Full rollout report with tariff context."
+        ),
+    )
+    dup2 = EvidenceChunk(
+        chunk_id="dup2",
+        doc_id="d_dup2",
+        ticker="RELIANCE",
+        doc_type="news_article",
+        title="Reliance Jio expands 5G broadband footprint across Indian metro cities",
+        source_name="Random Blog",
+        source_tier="tier_3_unverified",
+        url="https://blog.example/1",
+        published_at=pub,
+        ingested_via="google_news_rss",
+        passage_text="Reliance Jio expands 5G broadband footprint across Indian metro cities",
+    )
+    distinct = EvidenceChunk(
+        chunk_id="dist1",
+        doc_id="d_dist1",
+        ticker="RELIANCE",
+        doc_type="news_article",
+        title="Reliance Retail EBITDA margins hold steady on festival demand",
+        source_name="Economic Times",
+        source_tier="tier_2_media",
+        url="https://economictimes.indiatimes.com/1",
+        published_at=pub - timedelta(days=30),
+        ingested_via="google_news_rss",
+        passage_text="Festival store footfalls drove retail margin stability.",
+    )
+
+    focused = select_key_evidence_chunks([filing, dup1, dup2, distinct], ticker="RELIANCE", limit=3)
+    ids = {c.chunk_id for c in focused}
+    assert "REL_Q2" in ids
+    assert "dup1" in ids
+    assert "dist1" in ids
+    assert "dup2" not in ids
+
+    xml_block = format_untrusted_evidence_block([dup1])
+    # Title still in attribute, body avoids verbatim leading duplicate prefix
+    assert 'title="Reliance Jio expands 5G broadband footprint across metro cities"' in xml_block
+    assert ">Full rollout report with tariff context.</evidence>" in xml_block
+
+
+def test_debate_orchestrator_passes_catalyst_to_forensic_and_shrinks_chair_context() -> None:
+    pub = datetime(2026, 12, 8, 9, 0, tzinfo=UTC)
+    chunks = [
+        EvidenceChunk(
+            chunk_id="REL_Q2",
+            doc_id="doc_q2",
+            ticker="RELIANCE",
+            doc_type="quarterly_filing",
+            title="Reliance Q2 FY27 Results",
+            source_name="BSE Filing",
+            source_tier="tier_1_verified",
+            url="https://www.bseindia.com/q2",
+            published_at=pub,
+            ingested_via="filings_seed",
+            passage_text="Consolidated EBITDA improved while net debt remained stable.",
+        ),
+        *[
+            EvidenceChunk(
+                chunk_id=f"NEWS_{i}",
+                doc_id=f"doc_n_{i}",
+                ticker="RELIANCE",
+                doc_type="news_article",
+                title=f"Distinct market update #{i} about O2C refining cycle",
+                source_name="Livemint",
+                source_tier="tier_2_media",
+                url=f"https://www.livemint.com/{i}",
+                published_at=pub - timedelta(days=i),
+                ingested_via="google_news_rss",
+                passage_text=f"Unique snippet number {i} tracking refining margins.",
+            )
+            for i in range(1, 45)
+        ],
+    ]
+    quant = QuantSnapshot(
+        ticker="RELIANCE",
+        instrument_key="NSE_EQ|INE002A01018",
+        sector="Oil & Gas",
+        as_of=date(2026, 12, 8),
+        source="cache",
+        price_metrics=PriceMetrics(last_close=1324.0, return_1m_pct=2.1, vs_nifty50_3m_pct=1.4),
+        fundamentals=Fundamentals(pe_ratio=18.8),
+    )
+
+    captured_prompts: dict[str, str] = {}
+
+    class CapturingLLM:
+        def complete_json(self, *, role, system_prompt, user_prompt, response_model, **_kwargs):
+            captured_prompts[role] = user_prompt
+            resp = LLMResponse(
+                content="{}",
+                model="test-model",
+                prompt_tokens=100,
+                completion_tokens=50,
+                latency_ms=10,
+                estimated_cost_usd=0.0,
+            )
+            if role == "catalyst":
+                return (
+                    CatalystBrief(
+                        summary="Jio & O2C resilience.",
+                        claims=[
+                            AgentClaim(
+                                claim_id="cat_1",
+                                agent_role="catalyst",
+                                statement="Stable EBITDA supported upside.",
+                                cited_chunk_ids=["REL_Q2", "NEWS_1"],
+                            )
+                        ],
+                    ),
+                    resp,
+                )
+            if role == "forensic":
+                return (
+                    ForensicBrief(
+                        summary="Valuation leaves narrow margin of safety.",
+                        claims=[
+                            AgentClaim(
+                                claim_id="for_1",
+                                agent_role="forensic",
+                                statement="Catalyst overlooks refining margin swings.",
+                                cited_chunk_ids=["REL_Q2", "NEWS_2"],
+                            )
+                        ],
+                    ),
+                    resp,
+                )
+            if role == "red_team":
+                return (
+                    RedTeamAudit(
+                        summary="Both sides cited valid official and media sources.",
+                        rulings=[
+                            RedTeamRuling(
+                                claim_id="cat_1",
+                                agent_role="catalyst",
+                                status="SURVIVED",
+                                reason="Verified by Q2 filing and Livemint.",
+                            ),
+                            RedTeamRuling(
+                                claim_id="for_1",
+                                agent_role="forensic",
+                                status="SURVIVED",
+                                reason="Supported by refining margin report.",
+                            ),
+                        ],
+                    ),
+                    resp,
+                )
+            return (
+                ChairThesis(
+                    plain_english_summary="Moderate upside balanced by refining volatility.",
+                    direction="OUTPERFORM",
+                    probability_pct=58,
+                    horizon_weeks=4,
+                    forecast_statement="58% chance to beat Nifty 50 over 4 weeks.",
+                    surviving_claim_ids=["cat_1", "for_1"],
+                    cited_chunk_ids=["REL_Q2", "NEWS_1", "NEWS_2"],
+                    invalidation_triggers=["Drop below ₹1,250"],
+                    disclosures=["Educational research only."],
+                ),
+                resp,
+            )
+
+    orch = DebateOrchestrator(llm_client=CapturingLLM(), settings=Settings(_env_file=None))
+    out = orch.run(quant, chunks, horizon_weeks=4)
+
+    # 1. Forensic received Catalyst's case directly to rebut
+    assert "<catalyst_case_to_rebut>" in captured_prompts["forensic"]
+    assert "cat_1" in captured_prompts["forensic"]
+    # 2. Analysts got <= 30 focused sources (out of 45)
+    assert captured_prompts["catalyst"].count("<evidence ") <= 30
+    # 3. Chair received ONLY pinned + cited sources (3 chunks), saving major tokens
+    assert captured_prompts["chair"].count("<evidence ") == 3
+    assert out.chair.probability_pct == 58

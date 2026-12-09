@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -137,16 +138,96 @@ def _is_pinned_chunk(chunk: EvidenceChunk) -> bool:
     return chunk.doc_type == "corporate_action" and chunk.source_tier == "tier_1_verified"
 
 
+_STOPWORDS = frozenset(
+    {
+        "the",
+        "a",
+        "an",
+        "and",
+        "or",
+        "for",
+        "in",
+        "on",
+        "at",
+        "to",
+        "of",
+        "by",
+        "with",
+        "as",
+        "is",
+        "are",
+        "was",
+        "from",
+        "ltd",
+        "limited",
+        "india",
+        "indian",
+        "stock",
+        "stocks",
+        "share",
+        "shares",
+        "news",
+        "live",
+        "updates",
+    }
+)
+_HIGH_SIGNAL_RE = re.compile(
+    r"\b(?:earnings|results|q[1-4]|fy\d{2}|revenue|profit|margin|ebitda|debt|dividend|"
+    r"rbi|sebi|capex|guidance|order|acquisition|merger|upgrade|downgrade|regulatory|investigation)\b",
+    re.IGNORECASE,
+)
+
+
+def _topic_tokens(title: str) -> frozenset[str]:
+    words = re.findall(r"[a-z0-9]+", title.lower())
+    filtered = {w for w in words if w not in _STOPWORDS and len(w) > 1}
+    return frozenset(filtered or words)
+
+
+def _is_similar_topic(a: frozenset[str], b: frozenset[str], threshold: float = 0.72) -> bool:
+    if not a or not b:
+        return False
+    overlap = len(a & b)
+    smaller = min(len(a), len(b))
+    return smaller > 0 and (overlap / smaller) >= threshold
+
+
+def _chunk_importance_key(
+    chunk: EvidenceChunk,
+    target_ticker: str = "",
+) -> tuple[int, int, int, int, datetime, str]:
+    tier_rank = {"tier_1_verified": 3, "tier_2_media": 2, "tier_3_unverified": 1}
+    doc_priority = {
+        "quarterly_filing": 4,
+        "judge_shock": 4,
+        "corporate_action": 3,
+        "macro_release": 2,
+        "news_article": 1,
+    }.get(chunk.doc_type, 1)
+    ticker_match = 1 if target_ticker and chunk.ticker.upper() == target_ticker.upper() else 0
+    signal_hits = min(3, len(_HIGH_SIGNAL_RE.findall(f"{chunk.title} {chunk.passage_text}")))
+    richness_bonus = 1 if len(chunk.passage_text) >= 180 else 0
+    return (
+        tier_rank[chunk.source_tier],
+        doc_priority + ticker_match,
+        signal_hits + richness_bonus,
+        len(chunk.passage_text),
+        chunk.published_at,
+        chunk.chunk_id,
+    )
+
+
 def _select_time_stratified_chunks(
     chunks: Sequence[EvidenceChunk],
     *,
     budget: int,
     preserve_all_pinned: bool = True,
+    target_ticker: str = "",
 ) -> list[EvidenceChunk]:
-    """Keep all pinned primary sources, then sample remaining chunks evenly across months."""
+    """Keep pinned primary sources, then sample top non-duplicate chunks evenly across months."""
     pinned = [c for c in chunks if _is_pinned_chunk(c)]
     tier_rank = {"tier_1_verified": 3, "tier_2_media": 2, "tier_3_unverified": 1}
-    pinned.sort(key=lambda c: (tier_rank[c.source_tier], c.published_at, c.chunk_id), reverse=True)
+    pinned.sort(key=lambda c: _chunk_importance_key(c, target_ticker), reverse=True)
 
     if not preserve_all_pinned and len(pinned) >= budget:
         return pinned[:budget]
@@ -170,32 +251,101 @@ def _select_time_stratified_chunks(
         buckets[(chunk.published_at.year, chunk.published_at.month)].append(chunk)
 
     for month_chunks in buckets.values():
-        month_chunks.sort(
-            key=lambda c: (tier_rank[c.source_tier], c.published_at, c.chunk_id),
-            reverse=True,
-        )
+        month_chunks.sort(key=lambda c: _chunk_importance_key(c, target_ticker), reverse=True)
 
     ordered_months = sorted(buckets.keys(), reverse=True)
     selected_others: list[EvidenceChunk] = []
+    seen_topics: list[frozenset[str]] = []
+    deferred: list[EvidenceChunk] = []
+
     round_idx = 0
     while len(selected_others) < remaining_budget:
         added_this_round = False
         for month_key in ordered_months:
             month_list = buckets[month_key]
             if round_idx < len(month_list):
-                selected_others.append(month_list[round_idx])
+                candidate = month_list[round_idx]
                 added_this_round = True
-                if len(selected_others) >= remaining_budget:
-                    break
+                topics = _topic_tokens(candidate.title)
+                if not candidate.security_flags and any(
+                    _is_similar_topic(topics, prior) for prior in seen_topics
+                ):
+                    deferred.append(candidate)
+                else:
+                    selected_others.append(candidate)
+                    seen_topics.append(topics)
+                    if len(selected_others) >= remaining_budget:
+                        break
         if not added_this_round:
             break
         round_idx += 1
+
+    # Top up remaining budget if deduplication left slots open (e.g., dense test sets).
+    if len(selected_others) < remaining_budget and deferred:
+        deferred.sort(key=lambda c: _chunk_importance_key(c, target_ticker), reverse=True)
+        for extra in deferred:
+            selected_others.append(extra)
+            if len(selected_others) >= remaining_budget:
+                break
 
     selected_others.sort(
         key=lambda c: (c.published_at, tier_rank[c.source_tier], c.chunk_id),
         reverse=True,
     )
     return [*pinned, *selected_others]
+
+
+def _is_macro_chunk(chunk: EvidenceChunk) -> bool:
+    return chunk.doc_type == "macro_release" and not chunk.ingested_via.startswith("judge_shock:")
+
+
+def select_key_evidence_chunks(
+    chunks: Sequence[EvidenceChunk],
+    *,
+    ticker: str,
+    limit: int = 30,
+) -> list[EvidenceChunk]:
+    """Select highest-importance stock-focused sources across months for lean LLM reading."""
+    if len(chunks) <= limit:
+        return list(chunks)
+
+    clean_ticker = ticker.strip().upper().removesuffix(".NS")
+    must_keep = [c for c in chunks if _is_pinned_chunk(c) or bool(c.security_flags)]
+    must_ids = {c.chunk_id for c in must_keep}
+
+    # Cap generic macro releases to top 2 so RBI/SEBI context never crowds out stock stories.
+    macro_candidates = [
+        c for c in chunks if c.chunk_id not in must_ids and _is_macro_chunk(c)
+    ]
+    macro_candidates.sort(key=lambda c: _chunk_importance_key(c, clean_ticker), reverse=True)
+    kept_macro = macro_candidates[:2]
+    kept_macro_ids = {c.chunk_id for c in kept_macro}
+
+    anchored = [*must_keep, *kept_macro]
+    anchored_ids = must_ids | kept_macro_ids
+    secondary = [
+        c
+        for c in chunks
+        if c.chunk_id not in anchored_ids and not _is_macro_chunk(c)
+    ]
+
+    remaining = max(0, limit - len(anchored))
+    if remaining == 0:
+        return anchored
+
+    selected_secondary = _select_time_stratified_chunks(
+        secondary,
+        budget=remaining,
+        preserve_all_pinned=False,
+        target_ticker=clean_ticker,
+    )
+    combined = [*anchored, *selected_secondary]
+    tier_rank = {"tier_1_verified": 3, "tier_2_media": 2, "tier_3_unverified": 1}
+    combined.sort(
+        key=lambda c: (1 if _is_pinned_chunk(c) else 0, tier_rank[c.source_tier], c.published_at),
+        reverse=True,
+    )
+    return combined
 
 
 class EvidenceStore:
@@ -296,6 +446,7 @@ class EvidenceStore:
             deduped,
             budget=budget,
             preserve_all_pinned=(max_chunks is None),
+            target_ticker=clean_ticker,
         )
         return EvidenceLoadResult(
             chunks=sanitize_evidence_chunks(selected),

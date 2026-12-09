@@ -47,11 +47,13 @@ export function InspectorDrawer({
 }: InspectorDrawerProps) {
   const [tab, setTab] = useState<DrawerTab>(initialTab)
   const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>(initialChunkId)
+  const [onlyCited, setOnlyCited] = useState(false)
 
   useEffect(() => {
     if (!run) return
     setTab(initialTab)
     setHighlightedChunkId(initialChunkId)
+    setOnlyCited(false)
   }, [run, initialTab, initialChunkId])
 
   useEffect(() => {
@@ -80,6 +82,14 @@ export function InspectorDrawer({
 
   const rulingByClaim = new Map(run.red_team.rulings.map((r) => [r.claim_id, r]))
   const citationMap = buildCitationIndexMap(run.evidence_chunks)
+  const citedChunkIds = new Set<string>([
+    ...run.chair.cited_chunk_ids,
+    ...run.catalyst.claims.flatMap((c) => c.cited_chunk_ids),
+    ...run.forensic.claims.flatMap((c) => c.cited_chunk_ids),
+  ])
+  const visibleSources = onlyCited
+    ? run.evidence_chunks.filter((c) => citedChunkIds.has(c.chunk_id))
+    : run.evidence_chunks
   const pm = run.quant_snapshot.price_metrics
   const fund = run.quant_snapshot.fundamentals
 
@@ -449,9 +459,42 @@ export function InspectorDrawer({
 
           {tab === 'evidence' && (
             <div className="space-y-3">
-              {run.evidence_chunks.map((chunk: EvidenceChunk) => {
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setOnlyCited(false)}
+                    className={`chip px-2.5 py-1 text-xs ${
+                      !onlyCited
+                        ? 'bg-[var(--ink-btn-bg)] text-[var(--ink-btn-text)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    All Reviewed ({run.evidence_chunks.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOnlyCited(true)}
+                    className={`chip px-2.5 py-1 text-xs ${
+                      onlyCited
+                        ? 'bg-[var(--ink-btn-bg)] text-[var(--ink-btn-text)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    Cited in Debate ({citedChunkIds.size})
+                  </button>
+                </div>
+                {run.total_sources_fetched && run.total_sources_fetched > run.evidence_chunks.length && (
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Selected from {run.total_sources_fetched} sources scanned
+                  </span>
+                )}
+              </div>
+
+              {visibleSources.map((chunk: EvidenceChunk) => {
                 const isHighlighted = highlightedChunkId === chunk.chunk_id
                 const isQuarantined = chunk.security_flags.length > 0
+                const isCited = citedChunkIds.has(chunk.chunk_id)
                 const externalUrl = getSafeExternalUrl(chunk)
                 return (
                   <div
@@ -469,6 +512,11 @@ export function InspectorDrawer({
                         <span className="text-xs text-[var(--text-muted)]">
                           {formatChunkOrigin(chunk)}
                         </span>
+                        {isCited && (
+                          <span className="chip bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]">
+                            Cited in Debate
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
