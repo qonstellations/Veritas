@@ -113,32 +113,32 @@
 
 ## Phase 6: React + Vite + Tailwind Research Terminal & Round 1 Release
 
-- [ ] **Task 6.1: Scaffold React + Vite + Tailwind frontend & API client**
+- [x] **Task 6.1: Scaffold React + Vite + Tailwind frontend & API client**
   - **Description:** Initialize `frontend/` with React, TypeScript, Vite, Tailwind CSS, typed API client, mandatory educational/non-advisory/no-promised-returns disclosure header/footer, and responsive dark high-contrast financial terminal layout.
   - **Acceptance:** `npm run build` produces clean static assets in `frontend/dist` served by FastAPI on `/`.
   - **Files:** `frontend/package.json`, `frontend/vite.config.ts`, `frontend/src/api/client.ts`, `frontend/src/App.tsx`
   - **Verify:** `cd frontend && npm run build`
 
-- [ ] **Task 6.2: Quant telemetry bar, retail tooltips, 4-Agent Debate Arena & Citation Drawer**
+- [x] **Task 6.2: Quant telemetry bar, retail tooltips, 4-Agent Debate Arena & Citation Drawer**
   - **Description:** Render `QuantSnapshot` cards (with plain-English hover/click explainer tooltips for `P/E`, `Drawdown`, `Annualized Volatility`, `Volume Ratio`, `vs Nifty 50` and data-source badge), 4 distinct persona panels (`The Catalyst`, `The Forensic`, `The Red-Teamer` with `STRUCK FROM RECORD` pills, `The Chair (CIO)` plain-English forecast + invalidation triggers), and clickable `[chunk_id]` citation chips opening the passage drawer with `source_tier` and `security_flags`.
   - **Acceptance:** Clicking any `[chunk_id]` highlights the exact source passage; struck claims and security warnings are visually unmistakable.
   - **Files:** `frontend/src/components/QuantBar.tsx`, `frontend/src/components/DebateArena.tsx`, `frontend/src/components/EvidenceDrawer.tsx`, `frontend/src/components/TooltipTerm.tsx`
   - **Verify:** `cd frontend && npm run build` + local browser inspection against FastAPI server.
 
-- [ ] **Task 6.3: Live Market Shock Diff Workbench, Stress-Tested Paper Portfolio & PIT Simulation Tab**
+- [x] **Task 6.3: Live Market Shock Diff Workbench, Stress-Tested Paper Portfolio & PIT Simulation Tab**
   - **Description:** Build Live Market Shock panel (preset buttons for RBI Rate Hike / Fake Fraud Rumour / Poisoned Prompt Injection + custom judge text) rendering side-by-side **Before vs. After** diffs (probability shift, direction, newly struck/flagged chunks, allocation delta); add Paper Portfolio tab showing `₹10,00,000` weights, `20%`/`35%` cap bars, `NO_TRADE` state, stress-test matrix, and `[start_date, end_date]` simulation chart vs. Nifty 50.
   - **Acceptance:** Judge can inject any shock live and inspect immediate before/after diffs without reloading the page.
   - **Files:** `frontend/src/components/ShockWorkbench.tsx`, `frontend/src/components/PortfolioPanel.tsx`, `frontend/src/components/SimulationView.tsx`
   - **Verify:** `cd frontend && npm run build` + end-to-end test via FastAPI + Playwright/browser check.
 
-- [ ] **Task 6.4: Comprehensive `README.md` & Round 1 GitHub push (before 11:00 PM IST)**
+- [x] **Task 6.4: Comprehensive `README.md` & Round 1 GitHub push (before 11:00 PM IST)**
   - **Description:** Write `README.md` detailing architecture, setup, test commands, **all market-data & news sources** (Upstox Developer API, `yfinance`, Google News India RSS, Economic Times / Livemint / RBI RSS feeds, curated NSE quarterly filing excerpts), **Groq LLM models**, provider terms compliance, and **AI coding assistants used**; run full lint + `pytest` + frontend build check.
   - **Acceptance:** Clean git repo with zero secrets committed, passing `pytest` and `ruff`, built UI, ready for Hack2Skill Round 1 submission.
   - **Files:** `README.md`, `.gitignore`, `.env.example`
   - **Verify:** `uv run pytest && uv run ruff check src tests && cd frontend && npm run build`
 
 ### Checkpoint: Phase 6 (Round 1 Gate)
-- [ ] Repo passes `pytest`, `ruff`, and `npm run build`, `README.md` includes all required disclosures/attributions, and code is ready for tonight's 11:00 PM IST Hack2Skill push.
+- [x] Repo passes `pytest`, `ruff`, and `npm run build`, `README.md` includes all required disclosures/attributions, and code is ready for tonight's 11:00 PM IST Hack2Skill push.
 
 ---
 

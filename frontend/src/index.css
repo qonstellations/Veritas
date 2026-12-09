@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  --bg-canvas: #F6F4EF;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EDEAE2;
+  --border: #DDD8CE;
+  --text-primary: #0C0A08;
+  --text-muted: #6B6661;
+  --cta-accent: #E4F222;
+  --cta-text: #0C0A08;
+  --ink-btn-bg: #0C0A08;
+  --ink-btn-text: #F6F4EF;
+  --state-pos: #15803D;
+  --state-neg: #B91C1C;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #000000;
+  --bg-surface: #0A0A0A;
+  --bg-subtle: #141414;
+  --border: #222222;
+  --text-primary: #F5F5F5;
+  --text-muted: #8E8E93;
+  --cta-accent: #E4F222;
+  --cta-text: #0C0A08;
+  --ink-btn-bg: #F5F5F5;
+  --ink-btn-text: #000000;
+  --state-pos: #22C55E;
+  --state-neg: #EF4444;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-mono-num {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.hairline {
+  border: 1px solid var(--border);
+}
+
+.hairline-b {
+  border-bottom: 1px solid var(--border);
+}
+
+.hairline-t {
+  border-top: 1px solid var(--border);
+}
+
+.hairline-l {
+  border-left: 1px solid var(--border);
+}
+
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.subtle-card {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.btn-cta {
+  background-color: var(--cta-accent);
+  color: var(--cta-text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-weight: 500;
+  transition: opacity 150ms ease-out, transform 150ms ease-out;
+}
+
+.btn-cta:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.btn-cta:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.btn-ink {
+  background-color: var(--ink-btn-bg);
+  color: var(--ink-btn-text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-weight: 500;
+  transition: opacity 150ms ease-out, transform 150ms ease-out;
+}
+
+.btn-ink:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.btn-ink:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.btn-ghost {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-weight: 500;
+  transition: background-color 150ms ease-out, transform 150ms ease-out;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background-color: var(--bg-subtle);
+}
+
+.btn-ghost:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.chip {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-cta,
+  .btn-ink,
+  .btn-ghost {
+    transition: opacity 150ms ease-out;
+  }
+  .btn-cta:active:not(:disabled),
+  .btn-ink:active:not(:disabled),
+  .btn-ghost:active:not(:disabled) {
+    transform: none;
+  }
+}

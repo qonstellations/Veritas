@@ -1,0 +1,94 @@
+import type {
+  HealthStatus,
+  PaperAllocation,
+  ResearchRunResult,
+  ShockDiffResult,
+  ShockInputPayload,
+  SimulationResult,
+  WatchlistInstrument,
+} from '../types/veritas'
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  })
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`
+    try {
+      const errBody = await response.json()
+      if (errBody?.error?.message) {
+        message = errBody.error.message
+      } else if (errBody?.detail) {
+        message = typeof errBody.detail === 'string' ? errBody.detail : JSON.stringify(errBody.detail)
+      }
+    } catch {
+      // Ignore non-JSON error body
+    }
+    throw new Error(message)
+  }
+
+  return (await response.json()) as T
+}
+
+export function getHealth(): Promise<HealthStatus> {
+  return requestJson<HealthStatus>('/api/health')
+}
+
+export function getWatchlist(): Promise<WatchlistInstrument[]> {
+  return requestJson<WatchlistInstrument[]>('/api/watchlist')
+}
+
+export function searchInstruments(query: string): Promise<WatchlistInstrument[]> {
+  const params = new URLSearchParams({ q: query })
+  return requestJson<WatchlistInstrument[]>(`/api/instruments/search?${params.toString()}`)
+}
+
+export function runResearch(payload: {
+  ticker: string
+  as_of?: string | null
+  horizon_weeks?: number
+}): Promise<ResearchRunResult> {
+  return requestJson<ResearchRunResult>('/api/research/run', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function runShock(payload: {
+  baseline_run_id?: string | null
+  ticker?: string | null
+  as_of?: string | null
+  shock: ShockInputPayload
+}): Promise<ShockDiffResult> {
+  return requestJson<ShockDiffResult>('/api/research/shock', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function rebalancePortfolio(payload: {
+  tickers?: string[]
+  as_of?: string | null
+}): Promise<PaperAllocation> {
+  return requestJson<PaperAllocation>('/api/portfolio/rebalance', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function runSimulation(payload: {
+  ticker: string
+  start_date: string
+  end_date: string
+  step_days?: number
+}): Promise<SimulationResult> {
+  return requestJson<SimulationResult>('/api/simulation/run', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
