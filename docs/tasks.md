@@ -81,20 +81,20 @@
 
 ## Phase 4: Deterministic Paper Portfolio, Stress Tests & Point-in-Time Simulator
 
-- [ ] **Task 4.1: Risk-bounded paper portfolio allocator & `NO_TRADE` gate**
+- [x] **Task 4.1: Risk-bounded paper portfolio allocator & `NO_TRADE` gate**
   - **Description:** Implement deterministic `allocate_position` and `rebalance_portfolio` over virtual `₹10,00,000` capital enforcing max single-position cap (`20%`), max sector cap (`35%`), drawdown circuit breaker (`10%`), inverse-volatility scaling, and automatic `NO_TRADE` when conviction `< 55%`, citation audit fails, or unverified/injected risk remains unresolved.
   - **Acceptance:** No portfolio ever breaches single-stock, sector, or cash limits; weak/contested/rumour-driven cases resolve to `NO_TRADE`.
   - **Files:** `src/veritas/portfolio/allocator.py`, `tests/test_portfolio.py`
   - **Verify:** `uv run pytest tests/test_portfolio.py`
 
-- [ ] **Task 4.2: Deterministic adverse stress tester, point-in-time simulator & Shock diff engine**
+- [x] **Task 4.2: Deterministic adverse stress tester, point-in-time simulator & Shock diff engine**
   - **Description:** Implement scenario stress tests (`Nifty 50 -10%`, `RBI +50 bps`, `Single-Stock -20% Gap`), date-bounded `[start_date, end_date]` point-in-time replay stepping through `as_of` dates vs. Nifty 50, and `compute_shock_diff(baseline, shocked)` producing crisp deltas across forecast, surviving/struck claims, flags, and paper weights.
   - **Acceptance:** Stress tests, PIT replay (zero look-ahead), and baseline-vs-shock diff match deterministic assertions.
   - **Files:** `src/veritas/portfolio/stress_test.py`, `src/veritas/portfolio/simulator.py`, `src/veritas/agents/shock.py`, `tests/test_stress_and_sim.py`
   - **Verify:** `uv run pytest tests/test_stress_and_sim.py`
 
 ### Checkpoint: Phase 4
-- [ ] All backend core tests (`data/`, `security/`, `agents/`, `portfolio/`) pass 100% offline (`uv run pytest`).
+- [x] All backend core tests (`data/`, `security/`, `agents/`, `portfolio/`) pass 100% offline (`uv run pytest`).
 
 ---
 
