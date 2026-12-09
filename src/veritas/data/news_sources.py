@@ -9,6 +9,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -522,10 +523,32 @@ def _parse_utc_datetime(raw: Any) -> datetime | None:
     return None
 
 
+def split_date_range_monthly(
+    start_date: date,
+    end_date: date,
+    *,
+    window_days: int = 30,
+) -> list[tuple[date, date]]:
+    """Split ranges longer than 30 days into contiguous <=30-day sub-windows."""
+    normalized_start = min(start_date, end_date)
+    if (end_date - normalized_start).days <= window_days:
+        return [(normalized_start, end_date)]
+
+    windows: list[tuple[date, date]] = []
+    cursor = normalized_start
+    step = max(1, window_days - 1)
+    while cursor <= end_date:
+        window_end = min(cursor + timedelta(days=step), end_date)
+        windows.append((cursor, window_end))
+        cursor = window_end + timedelta(days=1)
+    return windows
+
+
 def build_google_news_rss_url(
     query: str,
     *,
     as_of: date | None = None,
+    start_date: date | None = None,
     lookback_days: int = 30,
 ) -> str:
     """Build a date-bounded Google News India RSS search URL without hitting article pages."""
@@ -533,7 +556,12 @@ def build_google_news_rss_url(
     if not clean_query:
         raise ValueError("query must not be empty")
     if as_of is not None:
-        after_date = (as_of - timedelta(days=max(1, lookback_days))).isoformat()
+        resolved_start = (
+            min(start_date, as_of)
+            if start_date is not None
+            else (as_of - timedelta(days=max(1, lookback_days)))
+        )
+        after_date = resolved_start.isoformat()
         before_date = (as_of + timedelta(days=1)).isoformat()
         clean_query = f"{clean_query} after:{after_date} before:{before_date}"
 
@@ -1014,6 +1042,8 @@ class NewsSourceFetcher:
         instrument: WatchlistInstrument,
         as_of: date,
         lookback_days: int,
+        *,
+        start_date: date | None = None,
     ) -> list[EvidenceChunk]:
         if instrument.ticker.upper() in {"MACRO", "NIFTY50"}:
             query = '("RBI" OR "Nifty 50" OR "Indian economy")'
@@ -1032,18 +1062,95 @@ class NewsSourceFetcher:
             )
             doc_type = "news_article"
 
-        url = build_google_news_rss_url(query, as_of=as_of, lookback_days=lookback_days)
-        raw_xml = self.rss_fetcher(url)
-        return self._parse_rss_xml(
-            raw_xml,
-            instrument=instrument,
-            default_source_name="Google News",
-            doc_type=doc_type,
-            ingested_via="google_news_rss",
-            cutoff=end_of_day_utc(as_of),
-            filter_by_relevance=False,
-            is_google_news=True,
+        effective_start = (
+            min(start_date, as_of)
+            if start_date is not None
+            else (as_of - timedelta(days=max(1, lookback_days)))
         )
+        sub_windows = split_date_range_monthly(effective_start, as_of)
+        collected: list[EvidenceChunk] = []
+        misses: list[tuple[date, date, str, str]] = []
+
+        for w_start, w_end in sub_windows:
+            feed_kind = f"google_news_rss:{w_start.isoformat()}:{w_end.isoformat()}"
+            cache_key = self._cache_key(instrument.ticker, w_end, feed_kind)
+            w_cutoff = end_of_day_utc(w_end)
+            fresh = self._load_cached(cache_key, w_cutoff, allow_stale=False)
+            if fresh is not None:
+                collected.extend(fresh)
+                continue
+            if not self.settings.enable_live_network:
+                stale = self._load_cached(cache_key, w_cutoff, allow_stale=True)
+                if stale:
+                    collected.extend(stale)
+                continue
+            url = build_google_news_rss_url(query, as_of=w_end, start_date=w_start)
+            misses.append((w_start, w_end, cache_key, url))
+
+        if misses:
+            raw_results: dict[str, str | bytes | Exception] = {}
+            if len(misses) == 1:
+                _, _, _, url = misses[0]
+                try:
+                    raw_results[url] = self.rss_fetcher(url)
+                except Exception as exc:  # pragma: no cover - defensive wrapper
+                    raw_results[url] = exc
+            else:
+                def _grab(target_url: str) -> tuple[str, str | bytes | Exception]:
+                    try:
+                        return target_url, self.rss_fetcher(target_url)
+                    except Exception as exc:
+                        return target_url, exc
+
+                with ThreadPoolExecutor(max_workers=min(6, len(misses))) as pool:
+                    for target_url, payload in pool.map(lambda m: _grab(m[3]), misses):
+                        raw_results[target_url] = payload
+
+            for w_start, w_end, cache_key, url in misses:
+                w_cutoff = end_of_day_utc(w_end)
+                w_floor = datetime(w_start.year, w_start.month, w_start.day, tzinfo=UTC)
+                payload = raw_results.get(url)
+                if isinstance(payload, Exception) or payload is None:
+                    logger.warning(
+                        "News source google_news_rss window %s..%s failed for %s: %s",
+                        w_start,
+                        w_end,
+                        instrument.ticker,
+                        payload,
+                    )
+                    stale = self._load_cached(cache_key, w_cutoff, allow_stale=True)
+                    if stale:
+                        collected.extend(stale)
+                    continue
+                try:
+                    parsed = self._parse_rss_xml(
+                        payload,
+                        instrument=instrument,
+                        default_source_name="Google News",
+                        doc_type=doc_type,
+                        ingested_via="google_news_rss",
+                        cutoff=w_cutoff,
+                        filter_by_relevance=False,
+                        is_google_news=True,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Failed parsing google_news_rss window %s..%s for %s: %s",
+                        w_start,
+                        w_end,
+                        instrument.ticker,
+                        exc,
+                    )
+                    stale = self._load_cached(cache_key, w_cutoff, allow_stale=True)
+                    if stale:
+                        collected.extend(stale)
+                    continue
+
+                window_chunks = [c for c in parsed if w_floor <= c.published_at <= w_cutoff]
+                self._store_cached(cache_key, window_chunks)
+                collected.extend(window_chunks)
+
+        return _deduplicate_chunks(collected)
 
     def _fetch_direct_rss(
         self,
@@ -1263,6 +1370,7 @@ class NewsSourceFetcher:
         ticker_or_instrument: str | WatchlistInstrument,
         as_of: date,
         *,
+        start_date: date | None = None,
         lookback_days: int = 30,
         min_primary_results: int = 3,
     ) -> list[EvidenceChunk]:
@@ -1272,11 +1380,11 @@ class NewsSourceFetcher:
 
         collected: list[EvidenceChunk] = []
         collected.extend(
-            self._with_ttl_cache(
+            self._fetch_google_news_rss(
                 instrument,
                 as_of,
-                "google_news_rss",
-                lambda: self._fetch_google_news_rss(instrument, as_of, lookback_days),
+                lookback_days,
+                start_date=start_date,
             )
         )
         for spec in DIRECT_RSS_FEEDS:
@@ -1288,14 +1396,17 @@ class NewsSourceFetcher:
                     lambda s=spec: self._fetch_direct_rss(s, instrument, as_of),
                 )
             )
-        collected.extend(
-            self._with_ttl_cache(
-                instrument,
-                as_of,
-                "upstox_news",
-                lambda: self._fetch_upstox_news(instrument, as_of),
+        # Upstox /v2/news only retains roughly the latest 7 days of headlines;
+        # avoid wasteful API calls for historical windows older than 7 days.
+        if (date.today() - as_of).days <= 7:
+            collected.extend(
+                self._with_ttl_cache(
+                    instrument,
+                    as_of,
+                    "upstox_news",
+                    lambda: self._fetch_upstox_news(instrument, as_of),
+                )
             )
-        )
         collected.extend(
             self._with_ttl_cache(
                 instrument,

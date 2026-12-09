@@ -136,7 +136,10 @@ export function InspectorDrawer({
                 ? 'Verdict'
                 : key === 'debate'
                   ? `Both Sides (${run.catalyst.claims.length + run.forensic.claims.length})`
-                  : `Sources (${run.evidence_chunks.length})`
+                  : run.total_sources_fetched &&
+                      run.total_sources_fetched > run.evidence_chunks.length
+                    ? `Sources (${run.evidence_chunks.length} of ${run.total_sources_fetched})`
+                    : `Sources (${run.evidence_chunks.length})`
             return (
               <button
                 key={key}

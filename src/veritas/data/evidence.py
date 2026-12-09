@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+from collections import defaultdict
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from veritas.config import Settings, get_settings
@@ -99,27 +101,101 @@ def build_shock_chunk(
     )
 
 
-def _prioritize_and_cap_chunks(
+@dataclass(frozen=True)
+class EvidenceLoadResult:
+    """Result containing selected agent-context chunks plus total deduplicated count."""
+
+    chunks: list[EvidenceChunk]
+    total_fetched: int
+
+
+def compute_evidence_budget(
+    *,
+    start_date: date | None,
+    as_of: date,
+    lookback_days: int = 30,
+) -> int:
+    """Scale evidence context budget cleanly by research window duration."""
+    window_days = (
+        max(1, (as_of - min(start_date, as_of)).days)
+        if start_date is not None
+        else max(1, lookback_days)
+    )
+    if window_days <= 30:
+        return 25
+    if window_days <= 90:
+        return 40
+    return 60
+
+
+def _is_pinned_chunk(chunk: EvidenceChunk) -> bool:
+    """Keep all live shocks, quarterly filings, and tier-1 corporate actions."""
+    if chunk.doc_type in {"quarterly_filing", "judge_shock"}:
+        return True
+    if chunk.ingested_via.startswith("judge_shock:"):
+        return True
+    return chunk.doc_type == "corporate_action" and chunk.source_tier == "tier_1_verified"
+
+
+def _select_time_stratified_chunks(
     chunks: Sequence[EvidenceChunk],
     *,
-    max_chunks: int,
+    budget: int,
+    preserve_all_pinned: bool = True,
 ) -> list[EvidenceChunk]:
-    """Always keep filings and shocks first, then fill remaining budget with news."""
-    if len(chunks) <= max_chunks:
-        return list(chunks)
+    """Keep all pinned primary sources, then sample remaining chunks evenly across months."""
+    pinned = [c for c in chunks if _is_pinned_chunk(c)]
+    tier_rank = {"tier_1_verified": 3, "tier_2_media": 2, "tier_3_unverified": 1}
+    pinned.sort(key=lambda c: (tier_rank[c.source_tier], c.published_at, c.chunk_id), reverse=True)
 
-    pinned = [c for c in chunks if c.doc_type in {"quarterly_filing", "judge_shock"}]
-    if len(pinned) >= max_chunks:
-        return pinned[:max_chunks]
+    if not preserve_all_pinned and len(pinned) >= budget:
+        return pinned[:budget]
+
+    remaining_budget = max(0, budget - len(pinned))
+    if remaining_budget == 0:
+        return pinned if preserve_all_pinned else pinned[:budget]
 
     pinned_ids = {c.chunk_id for c in pinned}
-    tier_rank = {"tier_1_verified": 3, "tier_2_media": 2, "tier_3_unverified": 1}
     others = [c for c in chunks if c.chunk_id not in pinned_ids]
-    others.sort(
-        key=lambda c: (tier_rank[c.source_tier], c.published_at, c.chunk_id),
+    if len(others) <= remaining_budget:
+        sorted_others = sorted(
+            others,
+            key=lambda c: (c.published_at, tier_rank[c.source_tier]),
+            reverse=True,
+        )
+        return [*pinned, *sorted_others]
+
+    buckets: dict[tuple[int, int], list[EvidenceChunk]] = defaultdict(list)
+    for chunk in others:
+        buckets[(chunk.published_at.year, chunk.published_at.month)].append(chunk)
+
+    for month_chunks in buckets.values():
+        month_chunks.sort(
+            key=lambda c: (tier_rank[c.source_tier], c.published_at, c.chunk_id),
+            reverse=True,
+        )
+
+    ordered_months = sorted(buckets.keys(), reverse=True)
+    selected_others: list[EvidenceChunk] = []
+    round_idx = 0
+    while len(selected_others) < remaining_budget:
+        added_this_round = False
+        for month_key in ordered_months:
+            month_list = buckets[month_key]
+            if round_idx < len(month_list):
+                selected_others.append(month_list[round_idx])
+                added_this_round = True
+                if len(selected_others) >= remaining_budget:
+                    break
+        if not added_this_round:
+            break
+        round_idx += 1
+
+    selected_others.sort(
+        key=lambda c: (c.published_at, tier_rank[c.source_tier], c.chunk_id),
         reverse=True,
     )
-    return [*pinned, *others[: max_chunks - len(pinned)]]
+    return [*pinned, *selected_others]
 
 
 class EvidenceStore:
@@ -144,19 +220,26 @@ class EvidenceStore:
         self.filings_path = Path(filings_path) if filings_path else None
         self.seed_news_path = Path(seed_news_path) if seed_news_path else None
 
-    def load_evidence(
+    def load_evidence_bundle(
         self,
         ticker: str,
         as_of: date,
         *,
+        start_date: date | None = None,
         lookback_days: int = 30,
-        max_chunks: int = 24,
+        max_chunks: int | None = None,
         shock: ShockInput | None = None,
         extra_chunks: Sequence[EvidenceChunk] | None = None,
-    ) -> list[EvidenceChunk]:
-        """Load as_of-bounded evidence chunks, optionally append a shock, and sanitize all."""
+    ) -> EvidenceLoadResult:
+        """Load as_of-bounded evidence chunks with total fetched count and stratified budget."""
         clean_ticker = ticker.strip().upper().removesuffix(".NS")
         cutoff = end_of_day_utc(as_of)
+        effective_start = (
+            min(start_date, as_of)
+            if start_date is not None
+            else (as_of - timedelta(days=max(1, lookback_days)))
+        )
+        effective_lookback = max(1, (as_of - effective_start).days)
 
         filings = load_filing_chunks(
             clean_ticker,
@@ -173,7 +256,8 @@ class EvidenceStore:
         live_news = self.news_fetcher.fetch_news(
             clean_ticker,
             as_of=as_of,
-            lookback_days=lookback_days,
+            start_date=effective_start if start_date is not None else None,
+            lookback_days=effective_lookback,
         )
 
         combined: list[EvidenceChunk] = [*filings, *historical_seed, *live_news]
@@ -183,10 +267,62 @@ class EvidenceStore:
             combined.append(build_shock_chunk(clean_ticker, shock, as_of))
 
         # Enforce strict <= as_of temporal integrity across every source including shocks.
-        within_window = [chunk for chunk in combined if chunk.published_at <= cutoff]
+        window_floor = datetime(
+            effective_start.year, effective_start.month, effective_start.day, tzinfo=UTC
+        )
+        within_window = [
+            chunk
+            for chunk in combined
+            if chunk.published_at <= cutoff
+            and (
+                start_date is None
+                or _is_pinned_chunk(chunk)
+                or chunk.published_at >= window_floor
+            )
+        ]
         deduped = _deduplicate_chunks(within_window)
-        capped = _prioritize_and_cap_chunks(deduped, max_chunks=max_chunks)
-        return sanitize_evidence_chunks(capped)
+        total_fetched = len(deduped)
+
+        budget = (
+            max_chunks
+            if max_chunks is not None
+            else compute_evidence_budget(
+                start_date=start_date,
+                as_of=as_of,
+                lookback_days=effective_lookback,
+            )
+        )
+        selected = _select_time_stratified_chunks(
+            deduped,
+            budget=budget,
+            preserve_all_pinned=(max_chunks is None),
+        )
+        return EvidenceLoadResult(
+            chunks=sanitize_evidence_chunks(selected),
+            total_fetched=total_fetched,
+        )
+
+    def load_evidence(
+        self,
+        ticker: str,
+        as_of: date,
+        *,
+        start_date: date | None = None,
+        lookback_days: int = 30,
+        max_chunks: int | None = None,
+        shock: ShockInput | None = None,
+        extra_chunks: Sequence[EvidenceChunk] | None = None,
+    ) -> list[EvidenceChunk]:
+        """Load as_of-bounded evidence chunks, optionally append a shock, and sanitize all."""
+        return self.load_evidence_bundle(
+            ticker,
+            as_of=as_of,
+            start_date=start_date,
+            lookback_days=lookback_days,
+            max_chunks=max_chunks,
+            shock=shock,
+            extra_chunks=extra_chunks,
+        ).chunks
 
 
 def build_preset_shock(ticker: str, preset: ShockPreset, as_of: date) -> EvidenceChunk:

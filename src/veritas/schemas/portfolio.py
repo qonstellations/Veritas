@@ -64,6 +64,8 @@ class ResearchRunResult(BaseModel):
     run_id: str
     ticker: str
     as_of: date
+    start_date: date | None = None
+    total_sources_fetched: int | None = None
     quant_snapshot: QuantSnapshot
     evidence_chunks: list[EvidenceChunk]
     catalyst: CatalystBrief

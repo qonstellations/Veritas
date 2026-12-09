@@ -170,6 +170,7 @@ export function App() {
     try {
       const result = await runResearch({
         ticker: tickerToRun,
+        start_date: startDate,
         as_of: endDate,
         horizon_weeks: horizonWeeks,
       })

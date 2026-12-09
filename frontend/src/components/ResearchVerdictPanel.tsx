@@ -154,7 +154,12 @@ export function ResearchVerdictPanel({
                 className="btn-ghost inline-flex flex-1 items-center justify-center gap-1.5 bg-[var(--bg-surface)] px-3 py-2 text-xs"
               >
                 <FileSearch className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Read {run.evidence_chunks.length} Sources</span>
+                <span>
+                  Read {run.evidence_chunks.length} Sources
+                  {run.total_sources_fetched && run.total_sources_fetched > run.evidence_chunks.length
+                    ? ` (of ${run.total_sources_fetched})`
+                    : ''}
+                </span>
               </button>
               <button
                 type="button"

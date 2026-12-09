@@ -194,6 +194,8 @@ export interface ResearchRunResult {
   run_id: string
   ticker: string
   as_of: string
+  start_date?: string | null
+  total_sources_fetched?: number | null
   quant_snapshot: QuantSnapshot
   evidence_chunks: EvidenceChunk[]
   catalyst: CatalystBrief

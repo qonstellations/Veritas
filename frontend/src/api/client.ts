@@ -59,6 +59,7 @@ export function getStockOverview(symbol: string, asOf?: string | null): Promise<
 
 export function runResearch(payload: {
   ticker: string
+  start_date?: string | null
   as_of?: string | null
   horizon_weeks?: number
 }): Promise<ResearchRunResult> {

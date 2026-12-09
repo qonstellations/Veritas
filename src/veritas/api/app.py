@@ -34,6 +34,7 @@ class ResearchRunRequest(BaseModel):
     """Request body for running 4-agent research on a single NSE ticker."""
 
     ticker: str = Field(min_length=1, max_length=64)
+    start_date: date | None = None
     as_of: date | None = None
     horizon_weeks: int = Field(default=4, ge=1, le=52)
     current_drawdown_pct: float = Field(default=0.0, ge=0.0, le=1.0)
@@ -160,6 +161,7 @@ def create_app(
         try:
             return veritas_service.run_research(
                 payload.ticker,
+                start_date=payload.start_date,
                 as_of=payload.as_of,
                 horizon_weeks=payload.horizon_weeks,
                 current_drawdown_pct=payload.current_drawdown_pct,

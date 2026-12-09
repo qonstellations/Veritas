@@ -144,12 +144,18 @@ class VeritasService:
         self,
         ticker: str,
         *,
+        start_date: date | None = None,
         as_of: date | None = None,
         horizon_weeks: int = 4,
         current_drawdown_pct: float = 0.0,
     ) -> ResearchRunResult:
         """Run full QuantSnapshot + EvidenceStore + 4-agent debate + bounded allocation."""
         effective_as_of = as_of or date.today()
+        if start_date is not None and start_date > effective_as_of:
+            raise ValueError(
+                f"start_date ({start_date.isoformat()}) cannot be after "
+                f"as_of ({effective_as_of.isoformat()})."
+            )
         bundle = self.market_data.fetch_stock_bundle(ticker, as_of=effective_as_of)
         quant = compute_quant_snapshot(
             ticker=bundle.instrument.ticker,
@@ -161,10 +167,12 @@ class VeritasService:
             nifty_candles=bundle.nifty_candles,
             fundamentals=bundle.fundamentals,
         )
-        chunks = self.evidence_store.load_evidence(
+        evidence_bundle = self.evidence_store.load_evidence_bundle(
             bundle.instrument.ticker,
             as_of=effective_as_of,
+            start_date=start_date,
         )
+        chunks = evidence_bundle.chunks
         orchestrator = self._get_orchestrator()
         debate = orchestrator.run(quant, chunks, horizon_weeks=horizon_weeks)
 
@@ -185,6 +193,8 @@ class VeritasService:
             run_id=f"run-{uuid.uuid4().hex[:12]}",
             ticker=bundle.instrument.ticker,
             as_of=effective_as_of,
+            start_date=start_date,
+            total_sources_fetched=evidence_bundle.total_fetched,
             quant_snapshot=quant,
             evidence_chunks=chunks,
             catalyst=debate.catalyst,
@@ -223,11 +233,13 @@ class VeritasService:
                 current_drawdown_pct=current_drawdown_pct,
             )
 
-        shocked_chunks = self.evidence_store.load_evidence(
+        shocked_bundle = self.evidence_store.load_evidence_bundle(
             baseline.ticker,
             as_of=baseline.as_of,
+            start_date=baseline.start_date,
             shock=shock,
         )
+        shocked_chunks = shocked_bundle.chunks
         raw_injected = build_shock_chunk(baseline.ticker, shock, baseline.as_of)
         sanitized_injected = next(
             (c for c in shocked_chunks if c.chunk_id == raw_injected.chunk_id),
@@ -257,6 +269,8 @@ class VeritasService:
             run_id=f"shock-{uuid.uuid4().hex[:12]}",
             ticker=baseline.ticker,
             as_of=baseline.as_of,
+            start_date=baseline.start_date,
+            total_sources_fetched=shocked_bundle.total_fetched,
             quant_snapshot=baseline.quant_snapshot,
             evidence_chunks=shocked_chunks,
             catalyst=shocked_debate.catalyst,
