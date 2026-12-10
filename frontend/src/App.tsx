@@ -265,8 +265,7 @@ export function App() {
         horizon_weeks: horizonWeeks,
       })
       setRunsByTicker((prev) => ({ ...prev, [result.ticker]: result }))
-      setAllocation(result.portfolio_allocation)
-      setIsDemoAllocation(false)
+      setAllocation((prev) => prev ?? result.portfolio_allocation)
     } catch (err) {
       setAnalysisFailedTicker(tickerToRun)
       if (err instanceof ApiQuotaError) {
@@ -358,8 +357,7 @@ export function App() {
       setShockDiff(diff)
       setRunsByTicker((prev) => ({ ...prev, [diff.shocked.ticker]: diff.shocked }))
       setSelectedTicker(diff.shocked.ticker)
-      setAllocation(diff.shocked.portfolio_allocation)
-      setIsDemoAllocation(false)
+      setAllocation((prev) => prev ?? diff.shocked.portfolio_allocation)
     } catch (err) {
       if (err instanceof ApiQuotaError) {
         setShockQuotaError(err.payload)
