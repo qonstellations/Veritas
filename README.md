@@ -6,6 +6,8 @@
 
 **Hard market math. Four AI voices. Every claim linked to its source.**
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-veritas--ergz.onrender.com-15803D?style=for-the-badge)](https://veritas-ergz.onrender.com)
+
 ![Python](https://img.shields.io/badge/Python-3.13%2B-111111?style=flat-square)
 ![FastAPI](https://img.shields.io/badge/Backend-FastAPI-111111?style=flat-square)
 ![React + Vite](https://img.shields.io/badge/Frontend-React%2019%20%2B%20Vite-111111?style=flat-square)
@@ -275,6 +277,8 @@ Supported flags: `--delay` (seconds between tickers, use `30` on stricter free-t
 ---
 
 ## Deploy on Render
+
+**Live deployment:** [https://veritas-ergz.onrender.com](https://veritas-ergz.onrender.com)
 
 VERITAS ships with a single-service multi-stage [Dockerfile](Dockerfile) (`node:20-alpine` frontend build → `python:3.13-slim` + `uv` runtime running as non-root `appuser`) and a [render.yaml](render.yaml) Blueprint:
 
