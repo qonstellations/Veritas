@@ -1,0 +1,17 @@
+.git/
+.venv/
+.env
+.env.*
+!.env.example
+.cache/
+*.sqlite
+*.db
+__pycache__/
+*.py[oc]
+.pytest_cache/
+.ruff_cache/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.DS_Store
+docs/screenshots/

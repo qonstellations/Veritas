@@ -158,6 +158,12 @@ flowchart TD
    ```
    Open `http://127.0.0.1:8080` (Landing overview) or `http://127.0.0.1:8080/dashboard` (Research & Practice Portfolio terminal).
 
+### Deploy on Render (Single-Service Docker Blueprint)
+VERITAS ships with a multi-stage `Dockerfile` (Node 20 frontend build + Python 3.13 `uv` runtime) and `render.yaml`:
+1. In Render, choose **New → Blueprint** and connect `https://github.com/qonstellations/Veritas`.
+2. Render builds `./Dockerfile`, binds `${PORT}`, and probes `/api/health`.
+3. Fill in the prompted `sync: false` secrets (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_ANALYST_MODEL`, `LLM_CHAIR_MODEL`, and optional `CHAIR_MODEL`, `LLM_FALLBACK_MODEL`, `UPSTOX_ACCESS_TOKEN`).
+
 ### Refreshing the Pre-Loaded Demo Portfolio
 Regenerate `data/demo_portfolio_snapshot.json` across the curated watchlist with rate-limit pacing:
 ```bash

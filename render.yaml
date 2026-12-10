@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: veritas-research-desk
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: LLM_API_MODE
+        value: chat_completions
+      - key: LLM_BASE_URL
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_ANALYST_MODEL
+        sync: false
+      - key: LLM_CHAIR_MODEL
+        sync: false
+      - key: CHAIR_MODEL
+        sync: false
+      - key: LLM_FALLBACK_MODEL
+        sync: false
+      - key: UPSTOX_ACCESS_TOKEN
+        sync: false
+      - key: VERITAS_REPO_URL
+        value: https://github.com/qonstellations/Veritas
