@@ -265,6 +265,16 @@ def create_app(
     @application.post("/api/research/shock", response_model=ShockDiffResult)
     async def post_research_shock(payload: ShockRunRequest) -> ShockDiffResult:
         try:
+            cached = veritas_service.get_cached_shock(
+                payload.shock,
+                baseline_run_id=payload.baseline_run_id,
+                ticker=payload.ticker,
+                as_of=payload.as_of,
+                horizon_weeks=payload.horizon_weeks,
+                current_drawdown_pct=payload.current_drawdown_pct,
+            )
+            if cached is not None:
+                return cached
             async with llm_semaphore:
                 return await run_in_threadpool(
                     veritas_service.run_shock,

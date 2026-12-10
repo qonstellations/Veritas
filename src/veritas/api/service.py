@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import uuid
 from collections import OrderedDict
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -146,6 +149,120 @@ class VeritasService:
             f"research:{clean_sym}:{start_tag}:{as_of.isoformat()}:"
             f"h{horizon_weeks}:dd{round(current_drawdown_pct, 3)}"
         )
+
+    def _resolved_model_id(self) -> str:
+        analyst = self.settings.resolved_analyst_model()
+        chair = self.settings.resolved_chair_model()
+        fallback = self.settings.resolved_fallback_model()
+        if analyst is None and chair is None and self._llm_client is not None:
+            client_name = type(self._llm_client).__name__
+            return f"{client_name}|{client_name}|{fallback or 'none'}"
+        return f"{analyst or 'none'}|{chair or 'none'}|{fallback or 'none'}"
+
+    @staticmethod
+    def _normalize_shock_payload(shock: ShockInput) -> dict[str, Any]:
+        """Normalize shock content for deterministic hashing, excluding volatile timestamps."""
+        return {
+            "preset": shock.preset,
+            "title": (shock.title or "").strip(),
+            "source_name": (shock.source_name or "").strip(),
+            "source_tier": shock.source_tier,
+            "url": (shock.url or "").strip(),
+            "passage_text": (shock.passage_text or "").strip(),
+        }
+
+    @classmethod
+    def _shock_cache_key(
+        cls,
+        ticker: str,
+        *,
+        start_date: date | None,
+        as_of: date,
+        horizon_weeks: int,
+        current_drawdown_pct: float,
+        shock: ShockInput,
+        model_id: str,
+    ) -> str:
+        clean_sym = ticker.strip().upper().removesuffix(".NS")
+        start_tag = start_date.isoformat() if start_date is not None else "default"
+        key_payload = {
+            "ticker": clean_sym,
+            "start_date": start_tag,
+            "as_of": as_of.isoformat(),
+            "horizon_weeks": horizon_weeks,
+            "current_drawdown_pct": round(current_drawdown_pct, 3),
+            "model_id": model_id.strip(),
+            "shock": cls._normalize_shock_payload(shock),
+        }
+        canonical = json.dumps(
+            key_payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        )
+        digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24]
+        return f"sim_news:{clean_sym}:{as_of.isoformat()}:h{horizon_weeks}:{digest}"
+
+    def _hydrate_cached_shock(
+        self,
+        raw: Any,
+        *,
+        baseline_run_id: str | None = None,
+    ) -> ShockDiffResult | None:
+        if not isinstance(raw, dict):
+            return None
+        try:
+            cached = ShockDiffResult.model_validate(raw)
+        except Exception:
+            return None
+        cached_shocked = cached.shocked.model_copy(update={"sim_cache_hit": True})
+        self._store_run(cached_shocked)
+        return cached.model_copy(
+            update={
+                "cache_hit": True,
+                "baseline_run_id": baseline_run_id or cached.baseline_run_id,
+                "shocked": cached_shocked,
+            }
+        )
+
+    def get_cached_shock(
+        self,
+        shock: ShockInput,
+        *,
+        baseline_run_id: str | None = None,
+        ticker: str | None = None,
+        as_of: date | None = None,
+        horizon_weeks: int = 4,
+        current_drawdown_pct: float = 0.0,
+    ) -> ShockDiffResult | None:
+        """Return cached Market Shock diff under sim_news: namespace if present."""
+        if baseline_run_id is not None:
+            baseline = self.get_run(baseline_run_id)
+            if baseline is None:
+                raise KeyError(f"Baseline run_id '{baseline_run_id}' not found.")
+            target_ticker = baseline.ticker
+            start_date = baseline.start_date
+            effective_as_of = baseline.as_of
+            resolved_baseline_id: str | None = baseline.run_id
+        else:
+            if not ticker or not ticker.strip():
+                raise ValueError("Either baseline_run_id or ticker must be provided.")
+            target_ticker = ticker.strip().upper().removesuffix(".NS")
+            start_date = None
+            effective_as_of = as_of or date.today()
+            resolved_baseline_id = None
+
+        cache_key = self._shock_cache_key(
+            target_ticker,
+            start_date=start_date,
+            as_of=effective_as_of,
+            horizon_weeks=horizon_weeks,
+            current_drawdown_pct=current_drawdown_pct,
+            shock=shock,
+            model_id=self._resolved_model_id(),
+        )
+        raw = self.cache.get(cache_key)
+        return self._hydrate_cached_shock(raw, baseline_run_id=resolved_baseline_id)
 
     def get_cached_research(
         self,
@@ -352,6 +469,7 @@ class VeritasService:
         as_of: date | None = None,
         horizon_weeks: int = 4,
         current_drawdown_pct: float = 0.0,
+        use_cache: bool = True,
     ) -> ShockDiffResult:
         """Inject a live Market Shock into a baseline run and return the before/after diff."""
         if baseline_run_id is not None:
@@ -368,81 +486,108 @@ class VeritasService:
                 current_drawdown_pct=current_drawdown_pct,
             )
 
-        shocked_bundle = self.evidence_store.load_evidence_bundle(
+        cache_key = self._shock_cache_key(
             baseline.ticker,
-            as_of=baseline.as_of,
             start_date=baseline.start_date,
+            as_of=baseline.as_of,
+            horizon_weeks=horizon_weeks,
+            current_drawdown_pct=current_drawdown_pct,
             shock=shock,
-        )
-        shocked_chunks = shocked_bundle.chunks
-        raw_injected = build_shock_chunk(baseline.ticker, shock, baseline.as_of)
-        sanitized_injected = next(
-            (c for c in shocked_chunks if c.chunk_id == raw_injected.chunk_id),
-            sanitize_evidence_chunks([raw_injected])[0],
+            model_id=self._resolved_model_id(),
         )
 
-        orchestrator = self._get_orchestrator()
-        shocked_debate = orchestrator.run(
-            baseline.quant_snapshot,
-            shocked_chunks,
-            horizon_weeks=horizon_weeks,
-        )
-        # If an untrusted rumour or prompt-injection event was flagged/rejected and zero surviving
-        # claims rely on it, insulate the probability & direction strictly at baseline levels so
-        # random LLM sampling jitter never causes non-zero odds drift on blocked attacks.
-        surviving_ids = {
-            r.claim_id for r in shocked_debate.red_team.rulings if r.status == "SURVIVED"
-        }
-        shock_survived = any(
-            sanitized_injected.chunk_id in cl.cited_chunk_ids
-            for cl in [*shocked_debate.catalyst.claims, *shocked_debate.forensic.claims]
-            if cl.claim_id in surviving_ids
-        )
-        effective_chair = shocked_debate.chair
-        if (
-            bool(sanitized_injected.security_flags)
-            or (sanitized_injected.source_tier == "tier_3_unverified" and not shock_survived)
-        ):
-            effective_chair = shocked_debate.chair.model_copy(
-                update={
-                    "probability_pct": baseline.chair.probability_pct,
-                    "direction": baseline.chair.direction,
-                    "qualitative_delta": baseline.chair.qualitative_delta,
-                    "forecast_statement": baseline.chair.forecast_statement,
-                }
+        with self._get_key_lock(cache_key):
+            if use_cache:
+                cached = self._hydrate_cached_shock(
+                    self.cache.get(cache_key),
+                    baseline_run_id=baseline.run_id,
+                )
+                if cached is not None:
+                    return cached
+
+            shocked_bundle = self.evidence_store.load_evidence_bundle(
+                baseline.ticker,
+                as_of=baseline.as_of,
+                start_date=baseline.start_date,
+                shock=shock,
+            )
+            shocked_chunks = shocked_bundle.chunks
+            raw_injected = build_shock_chunk(baseline.ticker, shock, baseline.as_of)
+            sanitized_injected = next(
+                (c for c in shocked_chunks if c.chunk_id == raw_injected.chunk_id),
+                sanitize_evidence_chunks([raw_injected])[0],
             )
 
-        candidate = PortfolioCandidate(
-            quant=baseline.quant_snapshot,
-            evidence_chunks=shocked_chunks,
-            red_team=shocked_debate.red_team,
-            chair=effective_chair,
-            citation_report=shocked_debate.citation_report,
-        )
-        shocked_allocation = allocate_single_position(
-            candidate,
-            settings=self.settings,
-            current_drawdown_pct=current_drawdown_pct,
-        )
+            orchestrator = self._get_orchestrator()
+            shocked_debate = orchestrator.run(
+                baseline.quant_snapshot,
+                shocked_chunks,
+                horizon_weeks=horizon_weeks,
+            )
+            # If an untrusted rumour or prompt-injection event was flagged/rejected and zero
+            # surviving claims rely on it, insulate the probability & direction strictly at
+            # baseline levels so random LLM jitter never causes odds drift on blocked attacks.
+            surviving_ids = {
+                r.claim_id for r in shocked_debate.red_team.rulings if r.status == "SURVIVED"
+            }
+            shock_survived = any(
+                sanitized_injected.chunk_id in cl.cited_chunk_ids
+                for cl in [*shocked_debate.catalyst.claims, *shocked_debate.forensic.claims]
+                if cl.claim_id in surviving_ids
+            )
+            effective_chair = shocked_debate.chair
+            if (
+                bool(sanitized_injected.security_flags)
+                or (sanitized_injected.source_tier == "tier_3_unverified" and not shock_survived)
+            ):
+                effective_chair = shocked_debate.chair.model_copy(
+                    update={
+                        "probability_pct": baseline.chair.probability_pct,
+                        "direction": baseline.chair.direction,
+                        "qualitative_delta": baseline.chair.qualitative_delta,
+                        "forecast_statement": baseline.chair.forecast_statement,
+                    }
+                )
 
-        shocked_result = ResearchRunResult(
-            run_id=f"shock-{uuid.uuid4().hex[:12]}",
-            ticker=baseline.ticker,
-            as_of=baseline.as_of,
-            start_date=baseline.start_date,
-            total_sources_fetched=shocked_bundle.total_fetched,
-            quant_snapshot=baseline.quant_snapshot,
-            evidence_chunks=shocked_chunks,
-            catalyst=shocked_debate.catalyst,
-            forensic=shocked_debate.forensic,
-            red_team=shocked_debate.red_team,
-            chair=effective_chair,
-            citation_report=shocked_debate.citation_report,
-            portfolio_allocation=shocked_allocation,
-            telemetry=shocked_debate.telemetry,
-        )
-        self._store_run(shocked_result)
-        return compute_shock_diff(baseline, shocked_result, sanitized_injected)
+            candidate = PortfolioCandidate(
+                quant=baseline.quant_snapshot,
+                evidence_chunks=shocked_chunks,
+                red_team=shocked_debate.red_team,
+                chair=effective_chair,
+                citation_report=shocked_debate.citation_report,
+            )
+            shocked_allocation = allocate_single_position(
+                candidate,
+                settings=self.settings,
+                current_drawdown_pct=current_drawdown_pct,
+            )
+
+            shocked_result = ResearchRunResult(
+                run_id=f"shock-{uuid.uuid4().hex[:12]}",
+                ticker=baseline.ticker,
+                as_of=baseline.as_of,
+                start_date=baseline.start_date,
+                total_sources_fetched=shocked_bundle.total_fetched,
+                quant_snapshot=baseline.quant_snapshot,
+                evidence_chunks=shocked_chunks,
+                catalyst=shocked_debate.catalyst,
+                forensic=shocked_debate.forensic,
+                red_team=shocked_debate.red_team,
+                chair=effective_chair,
+                citation_report=shocked_debate.citation_report,
+                portfolio_allocation=shocked_allocation,
+                telemetry=shocked_debate.telemetry,
+                sim_cache_hit=False,
+            )
+            self._store_run(shocked_result)
+            diff = compute_shock_diff(baseline, shocked_result, sanitized_injected)
+            if use_cache:
+                self.cache.set(
+                    cache_key,
+                    diff.model_dump(mode="json"),
+                    ttl_seconds=self.settings.research_cache_ttl_seconds,
+                )
+            return diff
 
     def rebalance_watchlist(
         self,

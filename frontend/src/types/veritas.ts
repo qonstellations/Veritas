@@ -207,6 +207,7 @@ export interface ResearchRunResult {
   citation_report: CitationVerificationReport
   portfolio_allocation: PaperAllocation
   telemetry: RunTelemetry
+  sim_cache_hit?: boolean
 }
 
 export interface ShockDiffResult {
@@ -227,6 +228,7 @@ export interface ShockDiffResult {
   impact_explanation: string
   added_points: string[]
   blocked_points: string[]
+  cache_hit?: boolean
   baseline: ResearchRunResult
   shocked: ResearchRunResult
 }

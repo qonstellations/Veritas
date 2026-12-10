@@ -118,7 +118,7 @@ export function InspectorDrawer({
                 {formatAsOfDate(run.as_of)}
               </span>
               <span className="chip bg-[var(--bg-subtle)] px-2 py-0.5 text-xs text-[var(--text-muted)]">
-                {formatDataSource(run.quant_snapshot.source)}
+                {formatDataSource(run.quant_snapshot.source, Boolean(run.sim_cache_hit))}
               </span>
             </div>
             <p className="mt-1 text-xs text-[var(--text-muted)]">

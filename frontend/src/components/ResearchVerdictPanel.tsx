@@ -78,7 +78,7 @@ export function ResearchVerdictPanel({
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <span>{formatAsOfDate(run.as_of)}</span>
             <span>·</span>
-            <span>{formatDataSource(run.quant_snapshot.source)}</span>
+            <span>{formatDataSource(run.quant_snapshot.source, Boolean(run.sim_cache_hit))}</span>
           </div>
         </div>
 

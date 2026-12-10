@@ -666,13 +666,20 @@ export function ShockWorkbench({
                   {outcome.pill}
                 </span>
               </div>
-              <span
-                className={`chip px-2.5 py-0.5 text-[11px] font-medium ${
-                  outcome.tone === 'pos' ? 'text-[var(--state-pos)]' : 'text-[var(--state-neg)]'
-                }`}
-              >
-                {outcome.tag}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {diff.cache_hit && (
+                  <span className="chip bg-[var(--bg-subtle)] px-2.5 py-0.5 font-mono-num text-[11px] font-medium text-[var(--text-muted)]">
+                    Data: cache (sim)
+                  </span>
+                )}
+                <span
+                  className={`chip px-2.5 py-0.5 text-[11px] font-medium ${
+                    outcome.tone === 'pos' ? 'text-[var(--state-pos)]' : 'text-[var(--state-neg)]'
+                  }`}
+                >
+                  {outcome.tag}
+                </span>
+              </div>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
               {outcome.reason}

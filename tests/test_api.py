@@ -310,3 +310,134 @@ def test_spa_static_mount_serves_index_and_blocks_unknown_api_routes(tmp_path: P
 
     unknown_api = client.get("/api/does-not-exist")
     assert unknown_api.status_code == 404
+
+
+def test_news_shock_simulation_caching_isolated_and_deterministic(tmp_path: Path) -> None:
+    import sqlite3
+
+    base_llm = _build_scripted_llm()
+    llm_calls = 0
+    orig_generate = base_llm.complete_json
+
+    def counting_generate(**kwargs):
+        nonlocal llm_calls
+        llm_calls += 1
+        return orig_generate(**kwargs)
+
+    base_llm.complete_json = counting_generate  # type: ignore[method-assign]
+
+    settings = _offline_settings(tmp_path)
+    cache = TTLCache(settings.cache_db_path)
+    service = VeritasService(settings=settings, cache=cache, llm_client=base_llm)
+    client = TestClient(create_app(service=service))
+
+    # 1. Run baseline historical research (cached under research:...)
+    run_resp = client.post(
+        "/api/research/run",
+        json={"ticker": "HDFCBANK", "as_of": "2026-12-08", "horizon_weeks": 4},
+    )
+    assert run_resp.status_code == 200
+    baseline_id = run_resp.json()["run_id"]
+    calls_after_baseline = llm_calls
+    assert calls_after_baseline > 0
+
+    # 2. First run of each of the 3 modifications -> cache misses, cache_hit=False
+    for preset in ("rate_hike", "fake_fraud_rumour", "prompt_injection"):
+        resp = client.post(
+            "/api/research/shock",
+            json={"baseline_run_id": baseline_id, "shock": {"preset": preset}},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["cache_hit"] is False
+        assert body["shocked"]["sim_cache_hit"] is False
+
+    calls_after_three_shocks = llm_calls
+    assert calls_after_three_shocks > calls_after_baseline
+
+    # 3. Re-running each of the 3 modifications -> cache hits with 0 LLM calls
+    for preset in ("rate_hike", "fake_fraud_rumour", "prompt_injection"):
+        resp = client.post(
+            "/api/research/shock",
+            json={"baseline_run_id": baseline_id, "shock": {"preset": preset}},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["cache_hit"] is True
+        assert body["shocked"]["sim_cache_hit"] is True
+        assert body["shocked"]["quant_snapshot"]["source"] == "cache"
+
+    assert llm_calls == calls_after_three_shocks
+
+    # 4. Custom payload normalization: whitespace & volatile published_at hit same cache key
+    custom_1 = client.post(
+        "/api/research/shock",
+        json={
+            "baseline_run_id": baseline_id,
+            "shock": {
+                "title": "   SEBI clears expansion plan   ",
+                "source_name": "Economic Times",
+                "source_tier": "tier_2_media",
+                "passage_text": "  HDFC Bank received clearance for new branches. ",
+                "published_at": "2026-12-08T09:00:00Z",
+            },
+        },
+    )
+    assert custom_1.status_code == 200
+    assert custom_1.json()["cache_hit"] is False
+    calls_after_custom = llm_calls
+    assert calls_after_custom > calls_after_three_shocks
+
+    custom_normalized_hit = client.post(
+        "/api/research/shock",
+        json={
+            "baseline_run_id": baseline_id,
+            "shock": {
+                "title": "SEBI clears expansion plan",
+                "source_name": " Economic Times ",
+                "source_tier": "tier_2_media",
+                "passage_text": "HDFC Bank received clearance for new branches.",
+                "published_at": "2026-12-08T18:30:00Z",
+            },
+        },
+    )
+    assert custom_normalized_hit.status_code == 200
+    assert custom_normalized_hit.json()["cache_hit"] is True
+    assert custom_normalized_hit.json()["shocked"]["sim_cache_hit"] is True
+    assert llm_calls == calls_after_custom
+
+    # 5. Editing custom payload only misses its own key; presets remain cached
+    custom_edited = client.post(
+        "/api/research/shock",
+        json={
+            "baseline_run_id": baseline_id,
+            "shock": {
+                "title": "SEBI clears expansion plan",
+                "source_name": "Economic Times",
+                "source_tier": "tier_2_media",
+                "passage_text": "HDFC Bank delayed branch rollout by two quarters.",
+            },
+        },
+    )
+    assert custom_edited.status_code == 200
+    assert custom_edited.json()["cache_hit"] is False
+
+    preset_still_cached = client.post(
+        "/api/research/shock",
+        json={"baseline_run_id": baseline_id, "shock": {"preset": "rate_hike"}},
+    )
+    assert preset_still_cached.status_code == 200
+    assert preset_still_cached.json()["cache_hit"] is True
+
+    # 6. Verify sim_news: namespace isolation in SQLite cache vs research: historical cache
+    with sqlite3.connect(settings.cache_db_path) as conn:
+        keys = [row[0] for row in conn.execute("SELECT cache_key FROM ttl_cache").fetchall()]
+    sim_keys = [k for k in keys if k.startswith("sim_news:HDFCBANK:2026-12-08:h4:")]
+    research_keys = [k for k in keys if k.startswith("research:HDFCBANK:")]
+    assert len(sim_keys) == 5  # 3 presets + 2 distinct custom shocks
+    assert len(research_keys) == 1
+    from datetime import date
+
+    cached_hist = service.get_cached_research("HDFCBANK", as_of=date(2026, 12, 8))
+    assert cached_hist is not None
+    assert cached_hist.sim_cache_hit is False

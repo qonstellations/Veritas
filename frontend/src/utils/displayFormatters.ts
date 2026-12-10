@@ -181,7 +181,13 @@ export function formatClaimStatus(status: ClaimStatus): string {
   return status === 'STRUCK_FROM_RECORD' ? 'Ignored' : 'Verified'
 }
 
-export function formatDataSource(source: 'upstox' | 'yfinance' | 'cache'): string {
+export function formatDataSource(
+  source: 'upstox' | 'yfinance' | 'cache',
+  isSimCached = false,
+): string {
+  if (isSimCached) {
+    return 'Data: cache (sim)'
+  }
   switch (source) {
     case 'upstox':
       return 'Live NSE Prices'

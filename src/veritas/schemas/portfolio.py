@@ -75,6 +75,7 @@ class ResearchRunResult(BaseModel):
     citation_report: CitationVerificationReport
     portfolio_allocation: PaperAllocation
     telemetry: RunTelemetry
+    sim_cache_hit: bool = False
 
 
 class ShockDiffResult(BaseModel):
@@ -97,6 +98,7 @@ class ShockDiffResult(BaseModel):
     impact_explanation: str = ""
     added_points: list[str] = Field(default_factory=list)
     blocked_points: list[str] = Field(default_factory=list)
+    cache_hit: bool = False
     baseline: ResearchRunResult
     shocked: ResearchRunResult
 
