@@ -1,6 +1,8 @@
 import type {
+  DemoPortfolioSnapshot,
   HealthStatus,
   PaperAllocation,
+  QuotaErrorPayload,
   ResearchRunResult,
   ShockDiffResult,
   ShockInputPayload,
@@ -10,6 +12,16 @@ import type {
   StockOverview,
   WatchlistInstrument,
 } from '../types/veritas'
+
+export class ApiQuotaError extends Error {
+  readonly payload: QuotaErrorPayload
+
+  constructor(payload: QuotaErrorPayload) {
+    super(payload.message)
+    this.name = 'ApiQuotaError'
+    this.payload = payload
+  }
+}
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -24,12 +36,23 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     let message = `Request failed (${response.status})`
     try {
       const errBody = await response.json()
+      if (
+        response.status === 429 &&
+        errBody &&
+        (errBody.error_code === 'RATE_LIMIT_MINUTE' ||
+          errBody.error_code === 'QUOTA_EXHAUSTED_DAILY')
+      ) {
+        throw new ApiQuotaError(errBody as QuotaErrorPayload)
+      }
       if (errBody?.error?.message) {
         message = errBody.error.message
       } else if (errBody?.detail) {
         message = typeof errBody.detail === 'string' ? errBody.detail : JSON.stringify(errBody.detail)
       }
-    } catch {
+    } catch (innerErr) {
+      if (innerErr instanceof ApiQuotaError) {
+        throw innerErr
+      }
       // Ignore non-JSON error body
     }
     throw new Error(message)
@@ -40,6 +63,19 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function getHealth(): Promise<HealthStatus> {
   return requestJson<HealthStatus>('/api/health')
+}
+
+export async function getDemoPortfolio(): Promise<DemoPortfolioSnapshot | null> {
+  const response = await fetch('/api/demo/portfolio', {
+    headers: { 'Content-Type': 'application/json' },
+  })
+  if (response.status === 404) {
+    return null
+  }
+  if (!response.ok) {
+    return null
+  }
+  return (await response.json()) as DemoPortfolioSnapshot
 }
 
 export function getWatchlist(): Promise<WatchlistInstrument[]> {

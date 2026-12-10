@@ -19,6 +19,8 @@ export interface HealthStatus {
   live_network_enabled: boolean
   watchlist_count: number
   cached_runs: number
+  demo_snapshot_available?: boolean
+  repo_url?: string
 }
 
 export interface WatchlistInstrument {
@@ -222,6 +224,9 @@ export interface ShockDiffResult {
   newly_struck_claims: RedTeamRuling[]
   security_flags_triggered: SecurityFlag[]
   summary_explanation: string
+  impact_explanation: string
+  added_points: string[]
+  blocked_points: string[]
   baseline: ResearchRunResult
   shocked: ResearchRunResult
 }
@@ -277,4 +282,21 @@ export interface PortfolioCustomization {
   max_sector_weight: number
   max_drawdown_limit: number
   min_conviction_for_trade: number
+}
+
+export interface QuotaErrorPayload {
+  error_code: 'RATE_LIMIT_MINUTE' | 'QUOTA_EXHAUSTED_DAILY'
+  message: string
+  retry_after_seconds: number
+  repo_url: string
+}
+
+export interface DemoPortfolioSnapshot {
+  generated_at: string
+  as_of: string
+  start_date: string
+  horizon_weeks: number
+  runs: ResearchRunResult[]
+  allocation: PaperAllocation
+  simulation: SimulationResult | null
 }

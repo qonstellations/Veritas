@@ -65,6 +65,24 @@ uv run uvicorn veritas.api.app:app --host 127.0.0.1 --port 8080
 ```
 Open `http://127.0.0.1:8080` (Landing overview) or `http://127.0.0.1:8080/dashboard` (Research & Simulations terminal).
 
+---
+
+## Self-Hosting & Free-Tier Design
+
+The hosted demo runs on a shared free-tier AI quota, so VERITAS is engineered to stay responsive without collecting visitor API keys in the browser:
+
+1. **Pre-Computed Demo Portfolio (`data/demo_portfolio_snapshot.json`):** First visits load a full multi-stock watchlist research snapshot, verdict debate cards, cited sources, and deterministic ₹10,00,000 allocation immediately via `GET /api/demo/portfolio` with **zero live LLM calls**. Regenerate it anytime with:
+   ```bash
+   uv run python scripts/seed_demo_portfolio.py --delay 15
+   ```
+2. **Request Deduplication & Pacing:** Completed analyses are cached in SQLite by `(symbol, start_date, end_date)` (`research_cache_ttl_seconds=86400`), and concurrent live checks queue politely through an `asyncio.Semaphore(1)` gate with structured HTTP `429` (`RATE_LIMIT_MINUTE` / `QUOTA_EXHAUSTED_DAILY`) self-host notices.
+3. **3-Step Self-Host Quickstart (Unlimited Local Checks, Zero Server Key Sharing):**
+   ```bash
+   git clone https://github.com/qonstellations/Veritas.git && cd Veritas
+   cp .env.example .env   # add your own LLM_BASE_URL, LLM_API_KEY, LLM_ANALYST_MODEL, LLM_CHAIR_MODEL
+   uv sync && uv run uvicorn veritas.api.app:app --port 8080
+   ```
+
 ### Test & Lint
 ```bash
 # Full offline deterministic test suite (125 tests)

@@ -122,9 +122,15 @@ def compute_position_weight(
 ) -> float:
     """Compute inverse-volatility, conviction-scaled, drawdown-damped position weight."""
     resolved = _resolve_settings(settings)
-    edge = max(0.0, (chair.probability_pct - MIN_CONVICTION_BASELINE) / 50.0)
-    if edge <= 0.0:
+    if chair.probability_pct <= MIN_CONVICTION_BASELINE:
         return 0.0
+
+    # Smooth conviction ramp: 55% starts at 25% of single-stock cap (~5% of 20% cap),
+    # 56% -> 30% (~6%), scaling smoothly up to full cap at 70%+.
+    if chair.probability_pct >= 55:
+        edge = min(1.0, 0.25 + 0.75 * ((chair.probability_pct - 55) / 15.0))
+    else:
+        edge = 0.05 + 0.20 * ((chair.probability_pct - MIN_CONVICTION_BASELINE) / 5.0)
 
     vol = quant.price_metrics.annualized_volatility_30d or DEFAULT_VOLATILITY_FALLBACK
     vol_damper = min(1.0, VOLATILITY_TARGET / max(vol, VOLATILITY_FLOOR))

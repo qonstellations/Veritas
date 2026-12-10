@@ -9,7 +9,7 @@ import re
 import time
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Protocol, TypeVar, runtime_checkable
+from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
 
 import openai
 from pydantic import BaseModel, Field, SecretStr, ValidationError
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
-_ANALYST_ROLES: frozenset[str] = frozenset({"catalyst", "forensic", "red_team"})
+_ANALYST_ROLES: frozenset[str] = frozenset({"triage", "catalyst", "forensic", "red_team"})
 _VALID_ROLES: frozenset[str] = _ANALYST_ROLES | frozenset({"chair"})
 _RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
@@ -50,6 +50,26 @@ class LLMConfigurationError(RuntimeError):
 
 class LLMInvocationError(RuntimeError):
     """Raised when an LLM request fails after retries or returns an unusable API response."""
+
+
+QuotaErrorCode = Literal["RATE_LIMIT_MINUTE", "QUOTA_EXHAUSTED_DAILY"]
+
+
+class LLMQuotaExceededError(LLMInvocationError):
+    """Structured error raised when upstream LLM hits per-minute rate limit or daily quota."""
+
+    def __init__(
+        self,
+        *,
+        error_code: QuotaErrorCode,
+        message: str,
+        retry_after_seconds: int = 30,
+        detail: str | None = None,
+    ) -> None:
+        super().__init__(detail or message)
+        self.error_code: QuotaErrorCode = error_code
+        self.message = message
+        self.retry_after_seconds = retry_after_seconds
 
 
 class LLMJsonParseError(LLMInvocationError):
@@ -212,8 +232,77 @@ def _sanitize_error_text(text: str, secret: str | None = None) -> tuple[str, boo
     return cleaned, had_secret
 
 
+_DAILY_QUOTA_MARKERS: tuple[str, ...] = (
+    "insufficient_quota",
+    "exceeded your current quota",
+    "quota exhausted",
+    "resource_exhausted",
+    "requests per day",
+    "tokens per day",
+    "per day",
+    "daily limit",
+    "rpd",
+    "tpd",
+    "billing",
+    "credit balance",
+)
+_MINUTE_LIMIT_MARKERS: tuple[str, ...] = (
+    "per minute",
+    "requests per minute",
+    "tokens per minute",
+    "rpm",
+    "tpm",
+    "rate_limit",
+    "rate limit",
+    "too many requests",
+)
+
+
+def _extract_retry_after_seconds(exc: Exception, default: int = 30) -> int:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is not None:
+        raw = headers.get("retry-after") or headers.get("Retry-After")
+        if raw is not None:
+            try:
+                parsed = int(round(float(str(raw).strip())))
+                return max(5, min(3600, parsed))
+            except ValueError:
+                pass
+    text = str(exc)
+    match = re.search(r"try again in\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds|m|min)?", text, re.I)
+    if match:
+        val = float(match.group(1))
+        unit = (match.group(2) or "s").lower()
+        if unit == "ms":
+            val = val / 1000.0
+        elif unit in ("m", "min"):
+            val = val * 60.0
+        return max(5, min(3600, int(round(val))))
+    return default
+
+
+def _classify_quota_error(exc: Exception) -> QuotaErrorCode | None:
+    """Classify 429/quota exceptions into daily exhaustion vs transient per-minute limit."""
+    status = getattr(exc, "status_code", None)
+    text = str(exc).lower()
+    is_rate_exc = isinstance(exc, openai.RateLimitError) or status == 429
+    has_daily = any(marker in text for marker in _DAILY_QUOTA_MARKERS)
+    has_minute = any(marker in text for marker in _MINUTE_LIMIT_MARKERS)
+
+    if has_daily and not has_minute:
+        return "QUOTA_EXHAUSTED_DAILY"
+    if is_rate_exc or has_minute:
+        return "RATE_LIMIT_MINUTE"
+    if "quota" in text:
+        return "QUOTA_EXHAUSTED_DAILY"
+    return None
+
+
 def _is_retryable_error(exc: Exception) -> bool:
     """Identify transient rate-limit (429), 5xx, timeout, and connection failures."""
+    if _classify_quota_error(exc) == "QUOTA_EXHAUSTED_DAILY":
+        return False
     if isinstance(
         exc,
         (
@@ -377,6 +466,32 @@ class OpenAILLMClient:
                     continue
 
                 sanitized, had_secret = _sanitize_error_text(str(exc), secret)
+                quota_code = _classify_quota_error(exc)
+                if quota_code == "QUOTA_EXHAUSTED_DAILY":
+                    raise LLMQuotaExceededError(
+                        error_code="QUOTA_EXHAUSTED_DAILY",
+                        message=(
+                            "Today's shared demo quota has been reached. Explore the pre-loaded "
+                            "demo portfolio or self-host VERITAS locally with your own key."
+                        ),
+                        retry_after_seconds=3600,
+                    ) from (None if had_secret else exc)
+                if quota_code == "RATE_LIMIT_MINUTE":
+                    retry_after = _extract_retry_after_seconds(exc, default=30)
+                    user_msg = (
+                        f"Shared demo is busy right now — please try again in about "
+                        f"{retry_after}s."
+                    )
+                    raise LLMQuotaExceededError(
+                        error_code="RATE_LIMIT_MINUTE",
+                        message=user_msg,
+                        retry_after_seconds=retry_after,
+                        detail=(
+                            f"LLM request failed after {self._max_retries + 1} attempts: "
+                            f"{user_msg}"
+                        ),
+                    ) from (None if had_secret else exc)
+
                 status = getattr(exc, "status_code", None)
                 status_note = f" (status {status})" if status is not None else ""
                 if _is_retryable_error(exc):

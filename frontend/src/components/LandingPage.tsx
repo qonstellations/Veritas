@@ -16,7 +16,6 @@ gsap.registerPlugin(ScrollTrigger, useGSAP)
 
 interface LandingPageProps {
   onLaunchDashboard: () => void
-  onOpenShock: () => void
   onOpenPortfolio: () => void
 }
 
@@ -70,11 +69,11 @@ const DESK_MODES = [
   },
   {
     number: '02',
-    title: 'Test a Breaking News Event',
+    title: 'Stress-Test With Breaking News',
     description:
-      'Drop in a rate hike, fake fraud rumour, or tricked document and watch how the verdict reacts.',
-    cta: 'Open News Tester',
-    action: 'shock' as const,
+      'Once your report is ready, drop in a news link, file, or fake rumour and see how the verdict holds up.',
+    cta: 'Research a Stock First',
+    action: 'research' as const,
   },
   {
     number: '03',
@@ -88,7 +87,6 @@ const DESK_MODES = [
 
 export function LandingPage({
   onLaunchDashboard,
-  onOpenShock,
   onOpenPortfolio,
 }: LandingPageProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -216,11 +214,11 @@ export function LandingPage({
             </button>
             <button
               type="button"
-              onClick={onOpenShock}
+              onClick={onOpenPortfolio}
               className="btn-ink inline-flex items-center gap-2 px-5 py-2.5 text-sm"
             >
-              <ShieldAlert className="h-4 w-4" strokeWidth={1.75} />
-              <span>Test a Fake Rumour</span>
+              <TrendingUp className="h-4 w-4" strokeWidth={1.75} />
+              <span>Open Practice Portfolio</span>
             </button>
           </div>
 
@@ -407,10 +405,10 @@ export function LandingPage({
                   <span className="font-mono-num text-xs text-[var(--text-muted)]">
                     {mode.number}
                   </span>
-                  {mode.action === 'research' && (
+                  {mode.action === 'research' && mode.number === '01' && (
                     <Scale className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
                   )}
-                  {mode.action === 'shock' && (
+                  {mode.action === 'research' && mode.number === '02' && (
                     <ShieldAlert className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
                   )}
                   {mode.action === 'portfolio' && (
@@ -428,7 +426,6 @@ export function LandingPage({
                 type="button"
                 onClick={() => {
                   if (mode.action === 'research') onLaunchDashboard()
-                  else if (mode.action === 'shock') onOpenShock()
                   else onOpenPortfolio()
                 }}
                 className="btn-ghost mt-6 inline-flex items-center justify-between px-3.5 py-2 text-xs"

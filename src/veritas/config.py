@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     llm_model: str | None = Field(default=None, alias="LLM_MODEL")
     llm_analyst_model: str | None = Field(default=None, alias="LLM_ANALYST_MODEL")
     llm_chair_model: str | None = Field(default=None, alias="LLM_CHAIR_MODEL")
+    chair_model: str | None = Field(default=None, alias="CHAIR_MODEL")
     groq_analyst_model: str | None = Field(default=None, alias="GROQ_ANALYST_MODEL")
     groq_chair_model: str | None = Field(default=None, alias="GROQ_CHAIR_MODEL")
 
@@ -54,6 +55,13 @@ class Settings(BaseSettings):
     candles_ttl_seconds: int = 86400
     fundamentals_ttl_seconds: int = 86400
     rss_ttl_seconds: int = 1800
+    research_cache_ttl_seconds: int = 86400
+
+    # Repository metadata for self-hosting guidance
+    repo_url: str = Field(
+        default="https://github.com/qonstellations/Veritas",
+        alias="VERITAS_REPO_URL",
+    )
 
     # Paper portfolio deterministic risk bounds
     paper_capital_inr: float = 1_000_000.0
@@ -92,7 +100,8 @@ class Settings(BaseSettings):
     def resolved_chair_model(self) -> str | None:
         """Return configured chair model without hardcoded fallback."""
         return (
-            _clean_opt(self.llm_chair_model)
+            _clean_opt(self.chair_model)
+            or _clean_opt(self.llm_chair_model)
             or _clean_opt(self.groq_chair_model)
             or _clean_opt(self.llm_model)
         )

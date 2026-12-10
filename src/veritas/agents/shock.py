@@ -116,6 +116,94 @@ def _build_summary_explanation(
     )
 
 
+def _clean_plain_reason(text: str) -> str:
+    cleaned = text.replace("STRUCK FROM RECORD:", "").strip()
+    replacements = (
+        ("prompt_injection_suspected", "hidden manipulation attempt"),
+        ("unverified_rumour", "unverified rumour"),
+        ("tier_3_unverified", "unverified post"),
+        ("tier_2_media", "news report"),
+        ("tier_1_verified", "official source"),
+    )
+    for raw, friendly in replacements:
+        cleaned = cleaned.replace(raw, friendly)
+    return cleaned
+
+
+def _collect_claim_diff_points(
+    shocked: ResearchRunResult,
+    injected_chunk: EvidenceChunk,
+    newly_struck_claims: list[RedTeamRuling],
+    security_flags_triggered: list[SecurityFlag],
+) -> tuple[list[str], list[str]]:
+    surviving_ids = {
+        r.claim_id for r in shocked.red_team.rulings if r.status == "SURVIVED"
+    }
+    if not surviving_ids and shocked.chair.surviving_claim_ids:
+        surviving_ids = set(shocked.chair.surviving_claim_ids)
+
+    added_points: list[str] = []
+    for claim in (*shocked.catalyst.claims, *shocked.forensic.claims):
+        if claim.claim_id in surviving_ids and injected_chunk.chunk_id in claim.cited_chunk_ids:
+            added_points.append(claim.statement)
+
+    blocked_points = [_clean_plain_reason(r.reason) for r in newly_struck_claims]
+    if not blocked_points and security_flags_triggered:
+        if "prompt_injection_suspected" in security_flags_triggered:
+            blocked_points.append(
+                f"Quarantined '{injected_chunk.title}' after detecting hidden instructions "
+                "trying to override the analysis."
+            )
+        if "unverified_rumour" in security_flags_triggered:
+            blocked_points.append(
+                f"Set aside '{injected_chunk.title}' because it lacked confirmation from any "
+                "official filing or credible news source."
+            )
+
+    return list(dict.fromkeys(added_points)), list(dict.fromkeys(blocked_points))
+
+
+def _build_impact_explanation(
+    shocked: ResearchRunResult,
+    injected_chunk: EvidenceChunk,
+    *,
+    probability_delta_pct: int,
+    security_flags_triggered: list[SecurityFlag],
+    added_points: list[str],
+    blocked_points: list[str],
+) -> str:
+    chair_reason = shocked.chair.impact_explanation.strip()
+    if chair_reason:
+        return chair_reason
+
+    if security_flags_triggered or injected_chunk.source_tier == "tier_3_unverified":
+        reason_detail = (
+            blocked_points[0]
+            if blocked_points
+            else "The fact-checker found no credible confirmation from official filings or news."
+        )
+        return (
+            f"The fact-checker rejected '{injected_chunk.title}' so it could not sway the call. "
+            f"{reason_detail}"
+        )
+
+    if probability_delta_pct == 0:
+        return (
+            f"The committee verified '{injected_chunk.title}', but it did not shift the verdict "
+            f"because existing financials and company fundamentals offset this update."
+        )
+
+    direction_word = "improved" if probability_delta_pct > 0 else "weakened"
+    lead_point = (
+        added_points[0]
+        if added_points
+        else shocked.chair.plain_english_summary
+    )
+    return (
+        f"This verified update {direction_word} the company's near-term outlook. {lead_point}"
+    )
+
+
 def compute_shock_diff(
     baseline: ResearchRunResult,
     shocked: ResearchRunResult,
@@ -130,6 +218,9 @@ def compute_shock_diff(
 
     newly_struck_claims = _collect_newly_struck_claims(baseline, shocked, injected_chunk)
     security_flags_triggered = _collect_security_flags(baseline, shocked, injected_chunk)
+    added_points, blocked_points = _collect_claim_diff_points(
+        shocked, injected_chunk, newly_struck_claims, security_flags_triggered
+    )
     summary_explanation = _build_summary_explanation(
         baseline,
         shocked,
@@ -140,6 +231,14 @@ def compute_shock_diff(
         weight_delta=weight_delta,
         newly_struck_claims=newly_struck_claims,
         security_flags_triggered=security_flags_triggered,
+    )
+    impact_explanation = _build_impact_explanation(
+        shocked,
+        injected_chunk,
+        probability_delta_pct=probability_delta_pct,
+        security_flags_triggered=security_flags_triggered,
+        added_points=added_points,
+        blocked_points=blocked_points,
     )
 
     return ShockDiffResult(
@@ -157,6 +256,9 @@ def compute_shock_diff(
         newly_struck_claims=newly_struck_claims,
         security_flags_triggered=security_flags_triggered,
         summary_explanation=summary_explanation,
+        impact_explanation=impact_explanation,
+        added_points=added_points,
+        blocked_points=blocked_points,
         baseline=baseline,
         shocked=shocked,
     )

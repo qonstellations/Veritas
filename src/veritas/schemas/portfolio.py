@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -94,6 +94,9 @@ class ShockDiffResult(BaseModel):
     newly_struck_claims: list[RedTeamRuling] = Field(default_factory=list)
     security_flags_triggered: list[SecurityFlag] = Field(default_factory=list)
     summary_explanation: str
+    impact_explanation: str = ""
+    added_points: list[str] = Field(default_factory=list)
+    blocked_points: list[str] = Field(default_factory=list)
     baseline: ResearchRunResult
     shocked: ResearchRunResult
 
@@ -124,3 +127,15 @@ class SimulationResult(BaseModel):
     excess_return_pct: float
     max_drawdown_pct: float
     points: list[SimulationPoint]
+
+
+class DemoPortfolioSnapshot(BaseModel):
+    """Pre-computed multi-stock research, allocation, and backtest snapshot for instant load."""
+
+    generated_at: datetime
+    as_of: date
+    start_date: date
+    horizon_weeks: int = 4
+    runs: list[ResearchRunResult] = Field(default_factory=list)
+    allocation: PaperAllocation
+    simulation: SimulationResult | None = None

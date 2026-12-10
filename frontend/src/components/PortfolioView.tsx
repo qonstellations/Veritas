@@ -9,6 +9,7 @@ import type {
 import {
   cleanTicker,
   daysAgoIsoDate,
+  formatDateDDMMYYYY,
   formatDateRangeDDMMYYYY,
   formatINRWhole,
   formatPositionAction,
@@ -27,6 +28,7 @@ interface PortfolioViewProps {
   simulation: SimulationResult | null
   loadingRebalance: boolean
   loadingSim: boolean
+  demoAsOf?: string | null
   onAddInstrument?: (inst: WatchlistInstrument) => void
   onRebalance: (tickers: string[], config: PortfolioCustomization) => void
   onRunSimulation: (
@@ -97,6 +99,7 @@ export function PortfolioView({
   simulation,
   loadingRebalance,
   loadingSim,
+  demoAsOf = null,
   onAddInstrument,
   onRebalance,
   onRunSimulation,
@@ -171,8 +174,15 @@ export function PortfolioView({
   return (
     <div className="space-y-6">
       <section className="subtle-card p-4">
-        <div className="text-xs font-medium text-[var(--text-primary)]">
-          Custom Practice Portfolio ({formatINRWhole(currentConfig.paper_capital_inr)} pretend budget)
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-medium text-[var(--text-primary)]">
+            Custom Practice Portfolio ({formatINRWhole(currentConfig.paper_capital_inr)} pretend budget)
+          </div>
+          {demoAsOf && (
+            <span className="chip bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]">
+              Pre-loaded Demo Portfolio · Updated {formatDateDDMMYYYY(demoAsOf)}
+            </span>
+          )}
         </div>
         <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
           <strong>Practice Portfolio:</strong> Pick any NSE stocks and set your own budget and

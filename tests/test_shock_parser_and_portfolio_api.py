@@ -263,3 +263,179 @@ def test_api_shock_parse_and_custom_portfolio_rebalance(tmp_path: Path) -> None:
     assert sum(pos["weight"] for pos in body["positions"]) <= 0.4001
     # Verify per-call settings did NOT mutate global defaults.
     assert service.settings.paper_capital_inr == 1_000_000.0
+
+
+def test_custom_url_shock_spotlight_and_impact_diff_fields(tmp_path: Path) -> None:
+    from veritas.agents.debate import DebateOrchestrator
+    from veritas.agents.llm import LLMResponse
+    from veritas.data.cache import TTLCache
+    from veritas.data.evidence import EvidenceStore, build_shock_chunk
+    from veritas.schemas.debate import RedTeamAudit as RT
+    from veritas.schemas.evidence import ShockInput
+
+    as_of = date(2026, 12, 8)
+    quant = QuantSnapshot(
+        ticker="HDFCBANK",
+        instrument_key="NSE_EQ|INE040A01034",
+        sector="Financials",
+        as_of=as_of,
+        source="cache",
+        price_metrics=PriceMetrics(
+            last_close=1750.0,
+            return_1m_pct=4.0,
+            return_3m_pct=6.0,
+            vs_nifty50_3m_pct=5.0,
+            annualized_volatility_30d=18.0,
+            volume_ratio_20d=1.1,
+        ),
+        fundamentals=Fundamentals(pe_ratio=19.0, revenue_growth_yoy_pct=10.0),
+    )
+
+    store = EvidenceStore(
+        settings=Settings(
+            _env_file=None,
+            cache_db_path=tmp_path / "cache.sqlite",
+            enable_live_network=False,
+        ),
+        cache=TTLCache(tmp_path / "cache.sqlite"),
+    )
+    shock = ShockInput(
+        title="RBI introduces emergency liquidity squeeze impacting bank funding costs",
+        source_name="Livemint",
+        source_tier="tier_2_media",
+        url="https://www.livemint.com/market/rbi-liquidity-squeeze",
+        passage_text=(
+            "RBI tightened short-term repo liquidity lifting bank borrowing costs sharply."
+        ),
+    )
+    shocked_chunks = store.load_evidence("HDFCBANK", as_of=as_of, shock=shock)
+    injected = build_shock_chunk("HDFCBANK", shock, as_of)
+    assert injected.ingested_via == "judge_shock:custom"
+    assert any(c.chunk_id == injected.chunk_id for c in shocked_chunks)
+
+    prompts_seen: dict[str, str] = {}
+
+    class ShockFakeLLM:
+        def complete_json(self, *, role, system_prompt, user_prompt, response_model, **_kw):
+            prompts_seen[role] = user_prompt
+            resp = LLMResponse(content="{}", model="test-model", latency_ms=5)
+            if role == "catalyst":
+                return (
+                    CatalystBrief(
+                        summary="Retail franchise steady.",
+                        claims=[
+                            AgentClaim(
+                                claim_id="cat_1",
+                                agent_role="catalyst",
+                                impact="MEDIUM",
+                                statement="Branch deposit franchise remains stable.",
+                                cited_chunk_ids=["HDFCBANK_filing_q2fy27_c1"],
+                            )
+                        ],
+                    ),
+                    resp,
+                )
+            if role == "forensic":
+                return (
+                    ForensicBrief(
+                        summary="New liquidity squeeze raises borrowing costs.",
+                        claims=[
+                            AgentClaim(
+                                claim_id="for_shock",
+                                agent_role="forensic",
+                                impact="HIGH",
+                                statement=(
+                                    "Higher short-term funding costs compress net interest margins."
+                                ),
+                                cited_chunk_ids=[injected.chunk_id],
+                            )
+                        ],
+                    ),
+                    resp,
+                )
+            if role == "red_team":
+                return (
+                    RT(
+                        summary="Verified media report supports margin headwind.",
+                        rulings=[
+                            RedTeamRuling(
+                                claim_id="cat_1",
+                                agent_role="catalyst",
+                                status="SURVIVED",
+                                revised_impact="MEDIUM",
+                                reason="Verified by Q2 filing.",
+                            ),
+                            RedTeamRuling(
+                                claim_id="for_shock",
+                                agent_role="forensic",
+                                status="SURVIVED",
+                                revised_impact="HIGH",
+                                reason=(
+                                    "Verified Livemint report shows funding cost pressure."
+                                ),
+                            ),
+                        ],
+                    ),
+                    resp,
+                )
+            return (
+                ChairThesis(
+                    plain_english_summary="Higher borrowing costs cool near-term upside.",
+                    qualitative_delta=-14,
+                    impact_explanation=(
+                        "Tighter short-term liquidity directly lifts HDFC Bank's term-deposit "
+                        "and wholesale borrowing costs, squeezing near-term net interest margins."
+                    ),
+                    surviving_claim_ids=["cat_1", "for_shock"],
+                    cited_chunk_ids=["HDFCBANK_filing_q2fy27_c1", injected.chunk_id],
+                    invalidation_triggers=["Liquidity normalizes below 6.5% overnight rates."],
+                    disclosures=["Educational research only."],
+                ),
+                resp,
+            )
+
+    orch = DebateOrchestrator(llm_client=ShockFakeLLM(), settings=Settings(_env_file=None))
+    # Run baseline first, then shocked run
+    base_res = _stub_research_run("HDFCBANK", "Financials", 64)
+    out = orch.run(quant, shocked_chunks, horizon_weeks=4)
+
+    for role in ("catalyst", "forensic", "red_team", "chair"):
+        assert "<active_live_shock_spotlight" in prompts_seen[role]
+        assert injected.chunk_id in prompts_seen[role]
+
+    # Verified custom URL shock unlocked full -14 delta cleanly
+    assert out.chair.qualitative_delta == -14
+    assert out.chair.probability_pct < 55
+
+    from veritas.agents.shock import compute_shock_diff
+    from veritas.schemas.portfolio import PaperAllocation
+
+    shocked_res = ResearchRunResult(
+        run_id="shock-custom-1",
+        ticker="HDFCBANK",
+        as_of=as_of,
+        quant_snapshot=quant,
+        evidence_chunks=shocked_chunks,
+        catalyst=out.catalyst,
+        forensic=out.forensic,
+        red_team=out.red_team,
+        chair=out.chair,
+        citation_report=out.citation_report,
+        portfolio_allocation=PaperAllocation(
+            capital_inr=1_000_000.0,
+            positions=[],
+            cash_weight=1.0,
+            cash_inr=1_000_000.0,
+            no_trade_reasons=[],
+            max_single_position_cap=0.20,
+            max_sector_cap=0.35,
+            max_drawdown_limit=0.10,
+            stress_tests=[],
+        ),
+        telemetry=out.telemetry,
+    )
+    diff = compute_shock_diff(base_res, shocked_res, injected)
+    assert "wholesale borrowing costs" in diff.impact_explanation
+    assert len(diff.added_points) == 1
+    assert "net interest margins" in diff.added_points[0]
+    assert diff.blocked_points == []

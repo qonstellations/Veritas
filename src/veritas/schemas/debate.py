@@ -6,10 +6,27 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-AgentRole = Literal["catalyst", "forensic", "red_team", "chair"]
+AgentRole = Literal["triage", "catalyst", "forensic", "red_team", "chair"]
 AnalystRole = Literal["catalyst", "forensic"]
 ClaimStatus = Literal["SURVIVED", "STRUCK_FROM_RECORD"]
+ClaimImpact = Literal["HIGH", "MEDIUM", "LOW"]
+TriageDirection = Literal["POSITIVE", "NEGATIVE", "MIXED"]
 ForecastDirection = Literal["OUTPERFORM", "UNDERPERFORM", "NEUTRAL", "NO_TRADE"]
+
+
+class TriagedDevelopment(BaseModel):
+    """Single material real-world development selected by the evidence triage step."""
+
+    chunk_id: str
+    event_date: str = ""
+    summary: str
+    direction: TriageDirection = "MIXED"
+
+
+class EvidenceTriageBrief(BaseModel):
+    """Structured triage output listing 8 to 12 most material distinct developments."""
+
+    developments: list[TriagedDevelopment] = Field(default_factory=list)
 
 
 class AgentClaim(BaseModel):
@@ -18,6 +35,7 @@ class AgentClaim(BaseModel):
     claim_id: str
     agent_role: AnalystRole
     statement: str
+    impact: ClaimImpact = "MEDIUM"
     cited_chunk_ids: list[str] = Field(default_factory=list)
     quant_refs: list[str] = Field(default_factory=list)
 
@@ -44,6 +62,7 @@ class RedTeamRuling(BaseModel):
     agent_role: AnalystRole
     status: ClaimStatus
     reason: str
+    revised_impact: ClaimImpact | None = None
     flagged_chunk_ids: list[str] = Field(default_factory=list)
 
 
@@ -67,10 +86,13 @@ class ChairThesis(BaseModel):
     """Final retail-facing investment thesis and forecast from The Chair (CIO)."""
 
     plain_english_summary: str
-    direction: ForecastDirection
-    probability_pct: int = Field(ge=0, le=100)
+    direction: ForecastDirection = "NEUTRAL"
+    probability_pct: int = Field(default=50, ge=0, le=100)
+    qualitative_delta: int | None = Field(default=None, ge=-22, le=22)
+    quant_baseline_pct: int | None = Field(default=None, ge=0, le=100)
     horizon_weeks: int = Field(default=4, ge=1, le=52)
-    forecast_statement: str
+    forecast_statement: str = ""
+    impact_explanation: str = ""
     surviving_claim_ids: list[str] = Field(default_factory=list)
     cited_chunk_ids: list[str] = Field(default_factory=list)
     invalidation_triggers: list[str] = Field(min_length=1)

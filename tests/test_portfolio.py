@@ -172,36 +172,47 @@ def _make_candidate(
 
 def test_strong_conviction_clean_citations_allocates_within_cap_and_scales_by_vol() -> None:
     settings = _make_settings()
+    modest_candidate = _make_candidate(
+        ticker="ITC",
+        sector="FMCG",
+        vol=15.0,
+        probability_pct=56,
+        source_tier="tier_2_media",
+    )
     low_vol_candidate = _make_candidate(
         ticker="TCS",
         sector="IT",
         vol=15.0,
-        probability_pct=90,
+        probability_pct=72,
         source_tier="tier_2_media",
     )
     high_vol_candidate = _make_candidate(
         ticker="ADANIENT",
         sector="Industrials",
         vol=45.0,
-        probability_pct=90,
+        probability_pct=72,
         source_tier="tier_1_verified",
     )
 
+    modest_alloc = allocate_single_position(modest_candidate, settings=settings)
     low_vol_alloc = allocate_single_position(low_vol_candidate, settings=settings)
     high_vol_alloc = allocate_single_position(high_vol_candidate, settings=settings)
 
     assert low_vol_alloc.no_trade_reasons == []
     assert high_vol_alloc.no_trade_reasons == []
+    modest_pos = modest_alloc.positions[0]
     low_pos = low_vol_alloc.positions[0]
     high_pos = high_vol_alloc.positions[0]
 
+    assert modest_pos.action == "ALLOCATE"
     assert low_pos.action == "ALLOCATE"
     assert high_pos.action == "ALLOCATE"
     assert 0.02 <= low_pos.weight <= settings.max_single_position_weight
     assert 0.02 <= high_pos.weight <= settings.max_single_position_weight
-    # Low vol (15% -> damper 1.0, edge 0.8 => 0.16) vs high vol (45% -> damper 20/45, => 0.0711)
-    assert low_pos.weight == pytest.approx(0.16)
-    assert high_pos.weight == pytest.approx(0.0711)
+    # 56% conviction starts around 6% (0.06); 70%+ hits full cap (0.20) or vol-damped (0.0889)
+    assert modest_pos.weight == pytest.approx(0.06)
+    assert low_pos.weight == pytest.approx(0.20)
+    assert high_pos.weight == pytest.approx(0.0889)
     assert high_pos.weight < low_pos.weight
     assert low_vol_alloc.cash_inr + low_pos.allocation_inr == pytest.approx(
         settings.paper_capital_inr

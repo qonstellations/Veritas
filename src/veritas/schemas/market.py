@@ -42,6 +42,9 @@ class PriceMetrics(BaseModel):
     vs_nifty50_3m_pct: float | None = None
     annualized_volatility_30d: float | None = None
     volume_ratio_20d: float | None = None
+    window_start: date | None = Field(default=None, exclude=True)
+    window_return_pct: float | None = Field(default=None, exclude=True)
+    vs_nifty50_window_pct: float | None = Field(default=None, exclude=True)
 
 
 class Fundamentals(BaseModel):

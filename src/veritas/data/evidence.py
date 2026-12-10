@@ -13,6 +13,7 @@ from pathlib import Path
 from veritas.config import Settings, get_settings
 from veritas.data.cache import TTLCache
 from veritas.data.news_sources import (
+    _TICKER_ALIASES,
     NewsSourceFetcher,
     _deduplicate_chunks,
     end_of_day_utc,
@@ -20,6 +21,7 @@ from veritas.data.news_sources import (
     load_historical_seed_chunks,
 )
 from veritas.data.upstox_client import ReadOnlyUpstoxClient
+from veritas.data.watchlist import get_watchlist_instrument
 from veritas.schemas.evidence import EvidenceChunk, ShockInput, ShockPreset
 from veritas.security.sanitizer import sanitize_evidence_chunks
 
@@ -31,7 +33,9 @@ def build_shock_chunk(
 ) -> EvidenceChunk:
     """Build a normalized EvidenceChunk from a preset or custom judge Market Shock."""
     clean_ticker = ticker.strip().upper().removesuffix(".NS")
-    pub_at = shock.published_at or datetime(as_of.year, as_of.month, as_of.day, 12, 0, tzinfo=UTC)
+    pub_at = shock.published_at or datetime(
+        as_of.year, as_of.month, as_of.day, 23, 59, tzinfo=UTC
+    )
 
     if shock.preset == "rate_hike":
         title = shock.title or "RBI MPC Announces Surprise +50 bps Repo Rate Hike"
@@ -172,10 +176,51 @@ _STOPWORDS = frozenset(
     }
 )
 _HIGH_SIGNAL_RE = re.compile(
-    r"\b(?:earnings|results|q[1-4]|fy\d{2}|revenue|profit|margin|ebitda|debt|dividend|"
-    r"rbi|sebi|capex|guidance|order|acquisition|merger|upgrade|downgrade|regulatory|investigation)\b",
+    r"\b(?:"
+    r"earnings|results|q[1-4]|fy\d{2}|revenue|profit|margin|ebitda|"
+    r"ipo|acquisition|merger|order|contract|capex|guidance|upgrade|downgrade|"
+    r"sebi|rbi|penalty|investigation|fraud|buyback|dividend|tariff|export|debt|regulatory"
+    r")\b",
     re.IGNORECASE,
 )
+_LOW_SIGNAL_FILLER_RE = re.compile(
+    r"\b(?:"
+    r"stocks?\s+to\s+watch|"
+    r"market\s+live|"
+    r"share\s+price\s+live|"
+    r"sensex(?:\s+today|\s+live|\s+falls|\s+rises|\s+jumps|\s+tanks|\s*,\s*nifty)?|"
+    r"nifty\s*(?:50\s*)?today|"
+    r"opening\s+bell|"
+    r"closing\s+bell|"
+    r"buzzing\s+stocks?|"
+    r"trade\s+setup"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def is_low_signal_filler(chunk: EvidenceChunk) -> bool:
+    """Return True for generic daily market wrap headlines when prioritizing company signals."""
+    if chunk.doc_type in {"quarterly_filing", "corporate_action", "judge_shock"}:
+        return False
+    if chunk.ingested_via.startswith("judge_shock:") or chunk.security_flags:
+        return False
+    return bool(_LOW_SIGNAL_FILLER_RE.search(chunk.title))
+
+
+def _headline_mentions_company(title: str, target_ticker: str) -> bool:
+    clean = target_ticker.strip().upper().removesuffix(".NS")
+    if not clean:
+        return False
+    lower_title = title.lower()
+    terms: list[str] = [clean.lower()]
+    terms.extend(alias.lower() for alias in _TICKER_ALIASES.get(clean, ()))
+    inst = get_watchlist_instrument(clean)
+    if inst is not None:
+        base_name = re.sub(r"\s+(?:ltd\.?|limited)$", "", inst.company_name, flags=re.IGNORECASE)
+        if base_name:
+            terms.append(base_name.lower())
+    return any(re.search(rf"\b{re.escape(term)}\b", lower_title) for term in terms if term)
 
 
 def _topic_tokens(title: str) -> frozenset[str]:
@@ -195,7 +240,7 @@ def _is_similar_topic(a: frozenset[str], b: frozenset[str], threshold: float = 0
 def _chunk_importance_key(
     chunk: EvidenceChunk,
     target_ticker: str = "",
-) -> tuple[int, int, int, int, datetime, str]:
+) -> tuple[int, int, int, int, int, datetime, str]:
     tier_rank = {"tier_1_verified": 3, "tier_2_media": 2, "tier_3_unverified": 1}
     doc_priority = {
         "quarterly_filing": 4,
@@ -204,13 +249,23 @@ def _chunk_importance_key(
         "macro_release": 2,
         "news_article": 1,
     }.get(chunk.doc_type, 1)
+    non_filler = 0 if is_low_signal_filler(chunk) else 1
     ticker_match = 1 if target_ticker and chunk.ticker.upper() == target_ticker.upper() else 0
-    signal_hits = min(3, len(_HIGH_SIGNAL_RE.findall(f"{chunk.title} {chunk.passage_text}")))
+    headline_match = (
+        _headline_mentions_company(chunk.title, target_ticker) if target_ticker else False
+    )
+    title_signals = min(3, len(_HIGH_SIGNAL_RE.findall(chunk.title)))
+    body_signals = min(3, len(_HIGH_SIGNAL_RE.findall(chunk.passage_text)))
+    # Strongly boost headlines naming the company alongside material corporate/financial events.
+    headline_material_boost = (
+        (3 if title_signals > 0 else 1) if headline_match else (1 if title_signals > 0 else 0)
+    )
     richness_bonus = 1 if len(chunk.passage_text) >= 180 else 0
     return (
+        non_filler,
         tier_rank[chunk.source_tier],
         doc_priority + ticker_match,
-        signal_hits + richness_bonus,
+        headline_material_boost + title_signals + body_signals + richness_bonus,
         len(chunk.passage_text),
         chunk.published_at,
         chunk.chunk_id,
@@ -246,8 +301,12 @@ def _select_time_stratified_chunks(
         )
         return [*pinned, *sorted_others]
 
+    non_filler_others = [c for c in others if not is_low_signal_filler(c)]
+    filler_others = [c for c in others if is_low_signal_filler(c)]
+    primary_pool = non_filler_others if non_filler_others else others
+
     buckets: dict[tuple[int, int], list[EvidenceChunk]] = defaultdict(list)
-    for chunk in others:
+    for chunk in primary_pool:
         buckets[(chunk.published_at.year, chunk.published_at.month)].append(chunk)
 
     for month_chunks in buckets.values():
@@ -280,10 +339,17 @@ def _select_time_stratified_chunks(
             break
         round_idx += 1
 
-    # Top up remaining budget if deduplication left slots open (e.g., dense test sets).
+    # Top up remaining budget from deferred non-filler articles, then filler only if scarce.
     if len(selected_others) < remaining_budget and deferred:
         deferred.sort(key=lambda c: _chunk_importance_key(c, target_ticker), reverse=True)
         for extra in deferred:
+            selected_others.append(extra)
+            if len(selected_others) >= remaining_budget:
+                break
+
+    if len(selected_others) < remaining_budget and non_filler_others and filler_others:
+        filler_others.sort(key=lambda c: _chunk_importance_key(c, target_ticker), reverse=True)
+        for extra in filler_others:
             selected_others.append(extra)
             if len(selected_others) >= remaining_budget:
                 break
@@ -342,7 +408,12 @@ def select_key_evidence_chunks(
     combined = [*anchored, *selected_secondary]
     tier_rank = {"tier_1_verified": 3, "tier_2_media": 2, "tier_3_unverified": 1}
     combined.sort(
-        key=lambda c: (1 if _is_pinned_chunk(c) else 0, tier_rank[c.source_tier], c.published_at),
+        key=lambda c: (
+            1 if c.ingested_via.startswith("judge_shock:") else 0,
+            1 if _is_pinned_chunk(c) else 0,
+            tier_rank[c.source_tier],
+            c.published_at,
+        ),
         reverse=True,
     )
     return combined

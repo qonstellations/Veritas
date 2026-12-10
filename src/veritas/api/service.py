@@ -7,6 +7,7 @@ import uuid
 from collections import OrderedDict
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 
@@ -29,6 +30,7 @@ from veritas.portfolio.simulator import run_point_in_time_simulation
 from veritas.schemas.evidence import ShockInput
 from veritas.schemas.market import StockOverview, WatchlistInstrument
 from veritas.schemas.portfolio import (
+    DemoPortfolioSnapshot,
     PaperAllocation,
     ResearchRunResult,
     ShockDiffResult,
@@ -37,6 +39,8 @@ from veritas.schemas.portfolio import (
 from veritas.security.sanitizer import sanitize_evidence_chunks
 
 _MAX_RUN_HISTORY = 100
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_DEFAULT_DEMO_SNAPSHOT_PATH = _REPO_ROOT / "data" / "demo_portfolio_snapshot.json"
 
 
 class HealthStatus(BaseModel):
@@ -54,6 +58,8 @@ class HealthStatus(BaseModel):
     live_network_enabled: bool
     watchlist_count: int
     cached_runs: int = Field(ge=0)
+    demo_snapshot_available: bool = False
+    repo_url: str = "https://github.com/qonstellations/Veritas"
 
 
 class VeritasService:
@@ -68,9 +74,13 @@ class VeritasService:
         market_data_service: MarketDataService | None = None,
         evidence_store: EvidenceStore | None = None,
         llm_client: LLMClient | None = None,
+        demo_snapshot_path: Path | str | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.cache = cache or TTLCache(self.settings.cache_db_path)
+        self.demo_snapshot_path = (
+            Path(demo_snapshot_path) if demo_snapshot_path else _DEFAULT_DEMO_SNAPSHOT_PATH
+        )
         if upstox_client is not None:
             self.upstox_client = upstox_client
         else:
@@ -94,6 +104,8 @@ class VeritasService:
         self._llm_client = llm_client
         self._lock = threading.Lock()
         self._runs: OrderedDict[str, ResearchRunResult] = OrderedDict()
+        self._key_locks: dict[str, threading.Lock] = {}
+        self._demo_cache: DemoPortfolioSnapshot | None = None
 
     def _get_orchestrator(self) -> DebateOrchestrator:
         if self._llm_client is None:
@@ -110,6 +122,90 @@ class VeritasService:
     def get_run(self, run_id: str) -> ResearchRunResult | None:
         with self._lock:
             return self._runs.get(run_id)
+
+    def _get_key_lock(self, key: str) -> threading.Lock:
+        with self._lock:
+            lock = self._key_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._key_locks[key] = lock
+            return lock
+
+    @staticmethod
+    def _research_cache_key(
+        ticker: str,
+        *,
+        start_date: date | None,
+        as_of: date,
+        horizon_weeks: int,
+        current_drawdown_pct: float,
+    ) -> str:
+        clean_sym = ticker.strip().upper().removesuffix(".NS")
+        start_tag = start_date.isoformat() if start_date is not None else "default"
+        return (
+            f"research:{clean_sym}:{start_tag}:{as_of.isoformat()}:"
+            f"h{horizon_weeks}:dd{round(current_drawdown_pct, 3)}"
+        )
+
+    def get_cached_research(
+        self,
+        ticker: str,
+        *,
+        start_date: date | None = None,
+        as_of: date | None = None,
+        horizon_weeks: int = 4,
+        current_drawdown_pct: float = 0.0,
+    ) -> ResearchRunResult | None:
+        effective_as_of = as_of or date.today()
+        cache_key = self._research_cache_key(
+            ticker,
+            start_date=start_date,
+            as_of=effective_as_of,
+            horizon_weeks=horizon_weeks,
+            current_drawdown_pct=current_drawdown_pct,
+        )
+        raw = self.cache.get(cache_key)
+        if not isinstance(raw, dict):
+            return None
+        try:
+            cached = ResearchRunResult.model_validate(raw)
+        except Exception:
+            return None
+        self._store_run(cached)
+        return cached
+
+    def get_demo_portfolio(self) -> DemoPortfolioSnapshot | None:
+        """Load committed pre-computed demo snapshot and hydrate in-memory & TTL cache."""
+        if not self.demo_snapshot_path.is_file():
+            return None
+        with self._lock:
+            if self._demo_cache is not None:
+                return self._demo_cache
+        try:
+            raw_text = self.demo_snapshot_path.read_text(encoding="utf-8")
+            snapshot = DemoPortfolioSnapshot.model_validate_json(raw_text)
+        except Exception:
+            return None
+
+        for run in snapshot.runs:
+            self._store_run(run)
+            cache_key = self._research_cache_key(
+                run.ticker,
+                start_date=run.start_date,
+                as_of=run.as_of,
+                horizon_weeks=run.chair.horizon_weeks,
+                current_drawdown_pct=0.0,
+            )
+            if self.cache.get(cache_key) is None:
+                self.cache.set(
+                    cache_key,
+                    run.model_dump(mode="json"),
+                    ttl_seconds=self.settings.research_cache_ttl_seconds,
+                )
+
+        with self._lock:
+            self._demo_cache = snapshot
+        return snapshot
 
     def health(self) -> HealthStatus:
         with self._lock:
@@ -129,6 +225,8 @@ class VeritasService:
             live_network_enabled=self.settings.enable_live_network,
             watchlist_count=len(list_watchlist()),
             cached_runs=cached_count,
+            demo_snapshot_available=self.demo_snapshot_path.is_file(),
+            repo_url=self.settings.repo_url,
         )
 
     def list_watchlist_instruments(self) -> list[WatchlistInstrument]:
@@ -148,6 +246,7 @@ class VeritasService:
         as_of: date | None = None,
         horizon_weeks: int = 4,
         current_drawdown_pct: float = 0.0,
+        use_cache: bool = True,
     ) -> ResearchRunResult:
         """Run full QuantSnapshot + EvidenceStore + 4-agent debate + bounded allocation."""
         effective_as_of = as_of or date.today()
@@ -156,57 +255,93 @@ class VeritasService:
                 f"start_date ({start_date.isoformat()}) cannot be after "
                 f"as_of ({effective_as_of.isoformat()})."
             )
-        bundle = self.market_data.fetch_stock_bundle(ticker, as_of=effective_as_of)
-        quant = compute_quant_snapshot(
-            ticker=bundle.instrument.ticker,
-            instrument_key=bundle.instrument.instrument_key,
-            sector=bundle.instrument.sector,
-            as_of=effective_as_of,
-            source=bundle.source,
-            stock_candles=bundle.stock_candles,
-            nifty_candles=bundle.nifty_candles,
-            fundamentals=bundle.fundamentals,
-        )
-        evidence_bundle = self.evidence_store.load_evidence_bundle(
-            bundle.instrument.ticker,
-            as_of=effective_as_of,
-            start_date=start_date,
-        )
-        chunks = evidence_bundle.chunks
-        orchestrator = self._get_orchestrator()
-        debate = orchestrator.run(quant, chunks, horizon_weeks=horizon_weeks)
 
-        candidate = PortfolioCandidate(
-            quant=quant,
-            evidence_chunks=chunks,
-            red_team=debate.red_team,
-            chair=debate.chair,
-            citation_report=debate.citation_report,
-        )
-        allocation = allocate_single_position(
-            candidate,
-            settings=self.settings,
+        cache_key = self._research_cache_key(
+            ticker,
+            start_date=start_date,
+            as_of=effective_as_of,
+            horizon_weeks=horizon_weeks,
             current_drawdown_pct=current_drawdown_pct,
         )
+        with self._get_key_lock(cache_key):
+            if use_cache:
+                cached = self.get_cached_research(
+                    ticker,
+                    start_date=start_date,
+                    as_of=effective_as_of,
+                    horizon_weeks=horizon_weeks,
+                    current_drawdown_pct=current_drawdown_pct,
+                )
+                if cached is not None:
+                    return cached
 
-        result = ResearchRunResult(
-            run_id=f"run-{uuid.uuid4().hex[:12]}",
-            ticker=bundle.instrument.ticker,
-            as_of=effective_as_of,
-            start_date=start_date,
-            total_sources_fetched=evidence_bundle.total_fetched,
-            quant_snapshot=quant,
-            evidence_chunks=chunks,
-            catalyst=debate.catalyst,
-            forensic=debate.forensic,
-            red_team=debate.red_team,
-            chair=debate.chair,
-            citation_report=debate.citation_report,
-            portfolio_allocation=allocation,
-            telemetry=debate.telemetry,
-        )
-        self._store_run(result)
-        return result
+            candle_lookback = (
+                max(160, (effective_as_of - start_date).days + 30)
+                if start_date is not None
+                else 160
+            )
+            bundle = self.market_data.fetch_stock_bundle(
+                ticker,
+                as_of=effective_as_of,
+                lookback_days=candle_lookback,
+            )
+            quant = compute_quant_snapshot(
+                ticker=bundle.instrument.ticker,
+                instrument_key=bundle.instrument.instrument_key,
+                sector=bundle.instrument.sector,
+                as_of=effective_as_of,
+                source=bundle.source,
+                stock_candles=bundle.stock_candles,
+                nifty_candles=bundle.nifty_candles,
+                fundamentals=bundle.fundamentals,
+                start_date=start_date,
+            )
+            evidence_bundle = self.evidence_store.load_evidence_bundle(
+                bundle.instrument.ticker,
+                as_of=effective_as_of,
+                start_date=start_date,
+            )
+            chunks = evidence_bundle.chunks
+            orchestrator = self._get_orchestrator()
+            debate = orchestrator.run(quant, chunks, horizon_weeks=horizon_weeks)
+
+            candidate = PortfolioCandidate(
+                quant=quant,
+                evidence_chunks=chunks,
+                red_team=debate.red_team,
+                chair=debate.chair,
+                citation_report=debate.citation_report,
+            )
+            allocation = allocate_single_position(
+                candidate,
+                settings=self.settings,
+                current_drawdown_pct=current_drawdown_pct,
+            )
+
+            result = ResearchRunResult(
+                run_id=f"run-{uuid.uuid4().hex[:12]}",
+                ticker=bundle.instrument.ticker,
+                as_of=effective_as_of,
+                start_date=start_date,
+                total_sources_fetched=evidence_bundle.total_fetched,
+                quant_snapshot=quant,
+                evidence_chunks=chunks,
+                catalyst=debate.catalyst,
+                forensic=debate.forensic,
+                red_team=debate.red_team,
+                chair=debate.chair,
+                citation_report=debate.citation_report,
+                portfolio_allocation=allocation,
+                telemetry=debate.telemetry,
+            )
+            self._store_run(result)
+            if use_cache:
+                self.cache.set(
+                    cache_key,
+                    result.model_dump(mode="json"),
+                    ttl_seconds=self.settings.research_cache_ttl_seconds,
+                )
+            return result
 
     def run_shock(
         self,
@@ -252,11 +387,36 @@ class VeritasService:
             shocked_chunks,
             horizon_weeks=horizon_weeks,
         )
+        # If an untrusted rumour or prompt-injection event was flagged/rejected and zero surviving
+        # claims rely on it, insulate the probability & direction strictly at baseline levels so
+        # random LLM sampling jitter never causes non-zero odds drift on blocked attacks.
+        surviving_ids = {
+            r.claim_id for r in shocked_debate.red_team.rulings if r.status == "SURVIVED"
+        }
+        shock_survived = any(
+            sanitized_injected.chunk_id in cl.cited_chunk_ids
+            for cl in [*shocked_debate.catalyst.claims, *shocked_debate.forensic.claims]
+            if cl.claim_id in surviving_ids
+        )
+        effective_chair = shocked_debate.chair
+        if (
+            bool(sanitized_injected.security_flags)
+            or (sanitized_injected.source_tier == "tier_3_unverified" and not shock_survived)
+        ):
+            effective_chair = shocked_debate.chair.model_copy(
+                update={
+                    "probability_pct": baseline.chair.probability_pct,
+                    "direction": baseline.chair.direction,
+                    "qualitative_delta": baseline.chair.qualitative_delta,
+                    "forecast_statement": baseline.chair.forecast_statement,
+                }
+            )
+
         candidate = PortfolioCandidate(
             quant=baseline.quant_snapshot,
             evidence_chunks=shocked_chunks,
             red_team=shocked_debate.red_team,
-            chair=shocked_debate.chair,
+            chair=effective_chair,
             citation_report=shocked_debate.citation_report,
         )
         shocked_allocation = allocate_single_position(
@@ -276,7 +436,7 @@ class VeritasService:
             catalyst=shocked_debate.catalyst,
             forensic=shocked_debate.forensic,
             red_team=shocked_debate.red_team,
-            chair=shocked_debate.chair,
+            chair=effective_chair,
             citation_report=shocked_debate.citation_report,
             portfolio_allocation=shocked_allocation,
             telemetry=shocked_debate.telemetry,

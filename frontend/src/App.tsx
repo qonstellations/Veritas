@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle, ArrowRight, CheckCircle2, Moon, Sun } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AlertCircle, ArrowRight, CheckCircle2, ExternalLink, Info, Moon, Sun } from 'lucide-react'
 import {
+  ApiQuotaError,
+  getDemoPortfolio,
   getHealth,
   getStockOverview,
   getWatchlist,
@@ -14,14 +16,16 @@ import { DateRangePicker } from './components/DateRangePicker'
 import { InspectorDrawer } from './components/InspectorDrawer'
 import { LandingPage } from './components/LandingPage'
 import { PortfolioView } from './components/PortfolioView'
+import { QuotaNoticeCard } from './components/QuotaNoticeCard'
 import { ResearchVerdictPanel } from './components/ResearchVerdictPanel'
-import { ShockModal, ShockWorkbench } from './components/ShockModal'
+import { ShockModal } from './components/ShockModal'
 import { StockOverviewCard } from './components/StockOverviewCard'
 import { StockSearchBar } from './components/StockSearchBar'
 import type {
   HealthStatus,
   PaperAllocation,
   PortfolioCustomization,
+  QuotaErrorPayload,
   ResearchRunResult,
   ShockDiffResult,
   ShockInputPayload,
@@ -34,6 +38,7 @@ import {
   cleanTicker,
   daysAgoIsoDate,
   formatAsOfDate,
+  formatDateDDMMYYYY,
   formatDirectionShort,
   formatINR,
   formatINRWhole,
@@ -44,7 +49,7 @@ import {
 } from './utils/displayFormatters'
 
 type RouteView = 'landing' | 'dashboard'
-type DashboardTab = 'research' | 'shock' | 'portfolio'
+type DashboardTab = 'research' | 'portfolio'
 type DrawerTab = 'verdict' | 'debate' | 'evidence'
 
 function readInitialRoute(): RouteView {
@@ -86,15 +91,22 @@ export function App() {
 
   const [simulation, setSimulation] = useState<SimulationResult | null>(null)
   const [allocation, setAllocation] = useState<PaperAllocation | null>(null)
+  const [demoAsOf, setDemoAsOf] = useState<string | null>(null)
+  const [isDemoAllocation, setIsDemoAllocation] = useState(false)
+  const [demoNoticeOpen, setDemoNoticeOpen] = useState(false)
+  const demoNoticeRef = useRef<HTMLDivElement>(null)
 
   const [loadingRun, setLoadingRun] = useState(false)
   const [loadingSim, setLoadingSim] = useState(false)
   const [loadingRebalance, setLoadingRebalance] = useState(false)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
+  const [quotaError, setQuotaError] = useState<QuotaErrorPayload | null>(null)
+  const [retryAction, setRetryAction] = useState<(() => void) | null>(null)
 
   const [shockOpen, setShockOpen] = useState(false)
   const [shockLoading, setShockLoading] = useState(false)
   const [shockError, setShockError] = useState<string | null>(null)
+  const [shockQuotaError, setShockQuotaError] = useState<QuotaErrorPayload | null>(null)
   const [shockDiff, setShockDiff] = useState<ShockDiffResult | null>(null)
 
   useEffect(() => {
@@ -132,7 +144,51 @@ export function App() {
         }
       })
       .catch((err) => setErrorBanner(err instanceof Error ? err.message : 'Could not load stocks'))
+
+    getDemoPortfolio()
+      .then((snap) => {
+        if (!snap) return
+        setDemoAsOf(snap.as_of)
+        setRunsByTicker((prev) => {
+          const next = { ...prev }
+          for (const run of snap.runs) {
+            if (!next[run.ticker]) {
+              next[run.ticker] = run
+            }
+          }
+          return next
+        })
+        setAllocation((prev) => {
+          if (prev) return prev
+          setIsDemoAllocation(true)
+          return snap.allocation
+        })
+        if (snap.simulation) {
+          setSimulation((prev) => prev ?? snap.simulation)
+        }
+      })
+      .catch(() => {
+        // Silent if demo snapshot unavailable
+      })
   }, [])
+
+  useEffect(() => {
+    if (!demoNoticeOpen) return
+    const onDocClick = (e: MouseEvent) => {
+      if (demoNoticeRef.current && !demoNoticeRef.current.contains(e.target as Node)) {
+        setDemoNoticeOpen(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDemoNoticeOpen(false)
+    }
+    document.addEventListener('mousedown', onDocClick)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDocClick)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [demoNoticeOpen])
 
   // Fetch fast single-call Stock Overview whenever stock or endDate changes on the dashboard
   useEffect(() => {
@@ -167,6 +223,11 @@ export function App() {
   const handleRunResearch = async (tickerToRun: string) => {
     setLoadingRun(true)
     setErrorBanner(null)
+    setQuotaError(null)
+    setRetryAction(null)
+    setShockDiff(null)
+    setShockError(null)
+    setShockQuotaError(null)
     try {
       const result = await runResearch({
         ticker: tickerToRun,
@@ -176,8 +237,14 @@ export function App() {
       })
       setRunsByTicker((prev) => ({ ...prev, [result.ticker]: result }))
       setAllocation(result.portfolio_allocation)
+      setIsDemoAllocation(false)
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Analysis failed')
+      if (err instanceof ApiQuotaError) {
+        setQuotaError(err.payload)
+        setRetryAction(() => () => handleRunResearch(tickerToRun))
+      } else {
+        setErrorBanner(err instanceof Error ? err.message : 'Analysis failed')
+      }
     } finally {
       setLoadingRun(false)
     }
@@ -211,6 +278,8 @@ export function App() {
   const handleRebalance = async (tickers: string[], config?: PortfolioCustomization) => {
     setLoadingRebalance(true)
     setErrorBanner(null)
+    setQuotaError(null)
+    setRetryAction(null)
     try {
       const alloc = await rebalancePortfolio({
         tickers,
@@ -219,24 +288,35 @@ export function App() {
         ...(config ?? {}),
       })
       setAllocation(alloc)
+      setIsDemoAllocation(false)
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Could not build practice portfolio')
+      if (err instanceof ApiQuotaError) {
+        setQuotaError(err.payload)
+        setRetryAction(() => () => handleRebalance(tickers, config))
+      } else {
+        setErrorBanner(err instanceof Error ? err.message : 'Could not build practice portfolio')
+      }
     } finally {
       setLoadingRebalance(false)
     }
   }
 
   const handleSubmitShock = async (
-    ticker: string,
+    _ticker: string,
     baselineRunId: string | null,
     shock: ShockInputPayload,
   ) => {
+    if (!baselineRunId) {
+      setShockError('Please run a stock report first before testing a breaking news event.')
+      return
+    }
     setShockLoading(true)
     setShockError(null)
+    setShockQuotaError(null)
     try {
       const diff = await runShock({
         baseline_run_id: baselineRunId,
-        ticker: baselineRunId ? null : ticker,
+        ticker: null,
         as_of: endDate,
         shock,
       })
@@ -244,8 +324,13 @@ export function App() {
       setRunsByTicker((prev) => ({ ...prev, [diff.shocked.ticker]: diff.shocked }))
       setSelectedTicker(diff.shocked.ticker)
       setAllocation(diff.shocked.portfolio_allocation)
+      setIsDemoAllocation(false)
     } catch (err) {
-      setShockError(err instanceof Error ? err.message : 'News test failed')
+      if (err instanceof ApiQuotaError) {
+        setShockQuotaError(err.payload)
+      } else {
+        setShockError(err instanceof Error ? err.message : 'News test failed')
+      }
     } finally {
       setShockLoading(false)
     }
@@ -300,20 +385,6 @@ export function App() {
                 type="button"
                 onClick={() => {
                   navigate('dashboard')
-                  setDashTab('shock')
-                }}
-                className={`rounded-[6px] px-2.5 py-1 text-xs font-medium ${
-                  route === 'dashboard' && dashTab === 'shock'
-                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                News Tester
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigate('dashboard')
                   setDashTab('portfolio')
                 }}
                 className={`rounded-[6px] px-2.5 py-1 text-xs font-medium ${
@@ -328,6 +399,46 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            {route === 'dashboard' && (
+              <div
+                ref={demoNoticeRef}
+                className="relative"
+                onMouseEnter={() => setDemoNoticeOpen(true)}
+                onMouseLeave={() => setDemoNoticeOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setDemoNoticeOpen((prev) => !prev)}
+                  className="chip inline-flex items-center gap-1.5 bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <Info className="h-3 w-3" strokeWidth={1.75} />
+                  <span>Shared Free-Tier Demo</span>
+                </button>
+                {demoNoticeOpen && (
+                  <div className="surface-card absolute right-0 z-40 mt-2 w-80 p-4 text-xs leading-relaxed">
+                    <div className="font-medium text-[var(--text-primary)]">
+                      Shared Free-Tier Demo
+                    </div>
+                    <p className="mt-1.5 text-[var(--text-muted)]">
+                      This live demo runs on a shared free-tier AI quota. The sample portfolio is
+                      pre-loaded for instant browsing, and live stock or news checks are paced so
+                      everyone gets a smooth run. Want unlimited concurrent checks? Self-host VERITAS
+                      locally with your own key.
+                    </p>
+                    <a
+                      href={health?.repo_url || 'https://github.com/qonstellations/Veritas'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2.5 inline-flex items-center gap-1 font-medium text-[var(--text-primary)] hover:underline"
+                    >
+                      <span>Self-Host on GitHub</span>
+                      <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               aria-label={`Switch to ${theme === 'light' ? 'AMOLED dark' : 'Warm Paper light'} theme`}
@@ -363,10 +474,6 @@ export function App() {
             setDashTab('research')
             navigate('dashboard')
           }}
-          onOpenShock={() => {
-            setDashTab('shock')
-            navigate('dashboard')
-          }}
           onOpenPortfolio={() => {
             setDashTab('portfolio')
             navigate('dashboard')
@@ -379,7 +486,6 @@ export function App() {
             {(
               [
                 ['research', 'Research a Stock'],
-                ['shock', 'News Tester'],
                 ['portfolio', 'Practice Portfolio'],
               ] as [DashboardTab, string][]
             ).map(([key, label]) => (
@@ -419,7 +525,18 @@ export function App() {
             </div>
           )}
 
-          {errorBanner && (
+          {quotaError && (
+            <QuotaNoticeCard
+              payload={quotaError}
+              onRetry={retryAction ?? undefined}
+              onBrowseDemo={() => {
+                setQuotaError(null)
+                setDashTab('portfolio')
+              }}
+            />
+          )}
+
+          {errorBanner && !quotaError && (
             <div className="subtle-card p-3.5 text-xs text-[var(--state-neg)]">{errorBanner}</div>
           )}
 
@@ -536,7 +653,11 @@ export function App() {
                     })
                   }
                   onOpenShock={() => {
+                    if (!activeRun) return
                     setShockError(null)
+                    if (shockDiff && shockDiff.baseline_run_id !== activeRun.run_id) {
+                      setShockDiff(null)
+                    }
                     setShockOpen(true)
                   }}
                 />
@@ -607,7 +728,7 @@ export function App() {
               {/* Session Comparison Table */}
               {runList.length > 0 && (
                 <section className="surface-card overflow-hidden">
-                  <div className="flex items-center justify-between hairline-b px-5 py-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 hairline-b px-5 py-3.5">
                     <div>
                       <h2 className="text-sm font-medium text-[var(--text-primary)]">
                         Stocks Checked Today
@@ -616,9 +737,16 @@ export function App() {
                         Click any row to open full details and original source links.
                       </p>
                     </div>
-                    <span className="text-xs text-[var(--text-muted)]">
-                      {runList.length} checked
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {demoAsOf && (
+                        <span className="chip bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] text-[var(--text-muted)]">
+                          Pre-loaded Demo Portfolio · Updated {formatDateDDMMYYYY(demoAsOf)}
+                        </span>
+                      )}
+                      <span className="text-xs text-[var(--text-muted)]">
+                        {runList.length} checked
+                      </span>
+                    </div>
                   </div>
 
                   <div className="overflow-x-auto">
@@ -701,29 +829,7 @@ export function App() {
             </div>
           )}
 
-          {/* TAB 2: NEWS & RUMOUR TESTER */}
-          {dashTab === 'shock' && (
-            <section className="surface-card p-6">
-              <div className="hairline-b pb-4">
-                <h1 className="text-2xl font-normal tracking-[-0.02em] text-[var(--text-primary)]">
-                  Test a Breaking News Event
-                </h1>
-              </div>
-              <div className="mt-5">
-                <ShockWorkbench
-                  watchlist={watchlist}
-                  defaultTicker={selectedTicker}
-                  baselineRunId={activeRun?.ticker === selectedTicker ? activeRun.run_id : null}
-                  loading={shockLoading}
-                  error={shockError}
-                  diff={shockDiff}
-                  onSubmitShock={handleSubmitShock}
-                />
-              </div>
-            </section>
-          )}
-
-          {/* TAB 3: PRACTICE PORTFOLIO & BACKTEST */}
+          {/* TAB 2: PRACTICE PORTFOLIO & BACKTEST */}
           {dashTab === 'portfolio' && (
             <PortfolioView
               watchlist={watchlist}
@@ -731,14 +837,16 @@ export function App() {
               simulation={simulation}
               loadingRebalance={loadingRebalance}
               loadingSim={loadingSim}
+              demoAsOf={isDemoAllocation ? demoAsOf : null}
               onAddInstrument={handleSelectInstrument}
               onRebalance={handleRebalance}
               onRunSimulation={handleRunSimulation}
             />
           )}
 
-          <footer className="hairline-t pt-5 text-xs text-[var(--text-muted)]">
-            For learning only — uses practice money, not financial advice.
+          <footer className="flex flex-wrap items-center justify-between gap-2 hairline-t pt-5 text-xs text-[var(--text-muted)]">
+            <span>For learning only — uses practice money, not financial advice.</span>
+            <span>Shared Free-Tier Demo · Zero browser API key collection</span>
           </footer>
         </main>
       )}
@@ -751,13 +859,19 @@ export function App() {
         onClose={() => setInspectorState(null)}
       />
       <ShockModal
-        open={shockOpen}
+        open={shockOpen && Boolean(activeRun)}
         watchlist={watchlist}
-        defaultTicker={selectedTicker}
-        baselineRunId={activeRun?.ticker === selectedTicker ? activeRun.run_id : null}
+        researchedRuns={runList}
+        defaultTicker={activeRun?.ticker ?? selectedTicker}
+        baselineRunId={activeRun?.run_id ?? null}
         loading={shockLoading}
         error={shockError}
+        quotaError={shockQuotaError}
         diff={shockDiff}
+        onBrowseDemo={() => {
+          setShockOpen(false)
+          setDashTab('portfolio')
+        }}
         onClose={() => setShockOpen(false)}
         onSubmitShock={handleSubmitShock}
       />

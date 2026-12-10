@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -12,14 +13,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
-from veritas.agents.llm import LLMConfigurationError, LLMInvocationError
+from veritas.agents.llm import LLMConfigurationError, LLMInvocationError, LLMQuotaExceededError
 from veritas.api.service import HealthStatus, VeritasService
 from veritas.data.market_data import MarketDataUnavailableError
 from veritas.data.shock_parser import ShockParseResult, parse_shock_source
 from veritas.schemas.evidence import ShockInput
 from veritas.schemas.market import StockOverview, WatchlistInstrument
 from veritas.schemas.portfolio import (
+    DemoPortfolioSnapshot,
     PaperAllocation,
     ResearchRunResult,
     ShockDiffResult,
@@ -100,6 +103,7 @@ def create_app(
     """Create and configure the VERITAS FastAPI application."""
     veritas_service = service or VeritasService()
     dist_dir = frontend_dist or _DEFAULT_FRONTEND_DIST
+    llm_semaphore = asyncio.Semaphore(1)
 
     application = FastAPI(
         title="VERITAS Research Desk API",
@@ -135,9 +139,31 @@ def create_app(
     async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
         return _error_response(exc.status_code, "HTTP_ERROR", str(exc.detail))
 
+    @application.exception_handler(LLMQuotaExceededError)
+    async def quota_exception_handler(
+        _request: Request, exc: LLMQuotaExceededError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+            content={
+                "error_code": exc.error_code,
+                "message": exc.message,
+                "retry_after_seconds": exc.retry_after_seconds,
+                "repo_url": veritas_service.settings.repo_url,
+            },
+        )
+
     @application.get("/api/health", response_model=HealthStatus)
     def get_health() -> HealthStatus:
         return veritas_service.health()
+
+    @application.get("/api/demo/portfolio", response_model=DemoPortfolioSnapshot)
+    def get_demo_portfolio() -> DemoPortfolioSnapshot:
+        snapshot = veritas_service.get_demo_portfolio()
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="Demo portfolio snapshot not found.")
+        return snapshot
 
     @application.get("/api/watchlist", response_model=list[WatchlistInstrument])
     def get_watchlist() -> list[WatchlistInstrument]:
@@ -157,15 +183,28 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @application.post("/api/research/run", response_model=ResearchRunResult)
-    def post_research_run(payload: ResearchRunRequest) -> ResearchRunResult:
+    async def post_research_run(payload: ResearchRunRequest) -> ResearchRunResult:
         try:
-            return veritas_service.run_research(
+            cached = veritas_service.get_cached_research(
                 payload.ticker,
                 start_date=payload.start_date,
                 as_of=payload.as_of,
                 horizon_weeks=payload.horizon_weeks,
                 current_drawdown_pct=payload.current_drawdown_pct,
             )
+            if cached is not None:
+                return cached
+            async with llm_semaphore:
+                return await run_in_threadpool(
+                    veritas_service.run_research,
+                    payload.ticker,
+                    start_date=payload.start_date,
+                    as_of=payload.as_of,
+                    horizon_weeks=payload.horizon_weeks,
+                    current_drawdown_pct=payload.current_drawdown_pct,
+                )
+        except LLMQuotaExceededError:
+            raise
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except MarketDataUnavailableError as exc:
@@ -191,16 +230,20 @@ def create_app(
             raise HTTPException(status_code=502, detail=f"Failed to fetch link: {exc}") from exc
 
     @application.post("/api/research/shock", response_model=ShockDiffResult)
-    def post_research_shock(payload: ShockRunRequest) -> ShockDiffResult:
+    async def post_research_shock(payload: ShockRunRequest) -> ShockDiffResult:
         try:
-            return veritas_service.run_shock(
-                payload.shock,
-                baseline_run_id=payload.baseline_run_id,
-                ticker=payload.ticker,
-                as_of=payload.as_of,
-                horizon_weeks=payload.horizon_weeks,
-                current_drawdown_pct=payload.current_drawdown_pct,
-            )
+            async with llm_semaphore:
+                return await run_in_threadpool(
+                    veritas_service.run_shock,
+                    payload.shock,
+                    baseline_run_id=payload.baseline_run_id,
+                    ticker=payload.ticker,
+                    as_of=payload.as_of,
+                    horizon_weeks=payload.horizon_weeks,
+                    current_drawdown_pct=payload.current_drawdown_pct,
+                )
+        except LLMQuotaExceededError:
+            raise
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
@@ -213,19 +256,23 @@ def create_app(
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @application.post("/api/portfolio/rebalance", response_model=PaperAllocation)
-    def post_portfolio_rebalance(payload: PortfolioRebalanceRequest) -> PaperAllocation:
+    async def post_portfolio_rebalance(payload: PortfolioRebalanceRequest) -> PaperAllocation:
         try:
-            return veritas_service.rebalance_watchlist(
-                tickers=payload.tickers,
-                as_of=payload.as_of,
-                horizon_weeks=payload.horizon_weeks,
-                current_drawdown_pct=payload.current_drawdown_pct,
-                paper_capital_inr=payload.paper_capital_inr,
-                max_single_position_weight=payload.max_single_position_weight,
-                max_sector_weight=payload.max_sector_weight,
-                max_drawdown_limit=payload.max_drawdown_limit,
-                min_conviction_for_trade=payload.min_conviction_for_trade,
-            )
+            async with llm_semaphore:
+                return await run_in_threadpool(
+                    veritas_service.rebalance_watchlist,
+                    tickers=payload.tickers,
+                    as_of=payload.as_of,
+                    horizon_weeks=payload.horizon_weeks,
+                    current_drawdown_pct=payload.current_drawdown_pct,
+                    paper_capital_inr=payload.paper_capital_inr,
+                    max_single_position_weight=payload.max_single_position_weight,
+                    max_sector_weight=payload.max_sector_weight,
+                    max_drawdown_limit=payload.max_drawdown_limit,
+                    min_conviction_for_trade=payload.min_conviction_for_trade,
+                )
+        except LLMQuotaExceededError:
+            raise
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except MarketDataUnavailableError as exc:

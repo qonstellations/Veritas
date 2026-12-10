@@ -20,9 +20,11 @@ from veritas.schemas.debate import (
     AgentClaim,
     CatalystBrief,
     ChairThesis,
+    EvidenceTriageBrief,
     ForensicBrief,
     RedTeamAudit,
     RedTeamRuling,
+    TriagedDevelopment,
 )
 from veritas.schemas.evidence import EvidenceChunk, ShockInput
 from veritas.schemas.market import Fundamentals, PriceMetrics, QuantSnapshot
@@ -298,6 +300,21 @@ def test_debate_orchestrator_passes_catalyst_to_forensic_and_shrinks_chair_conte
                 latency_ms=10,
                 estimated_cost_usd=0.0,
             )
+            if role == "triage":
+                return (
+                    EvidenceTriageBrief(
+                        developments=[
+                            TriagedDevelopment(
+                                chunk_id=f"NEWS_{idx}",
+                                event_date="08/12/2026",
+                                summary=f"Refining cycle update #{idx}",
+                                direction="MIXED",
+                            )
+                            for idx in range(1, 9)
+                        ]
+                    ),
+                    resp,
+                )
             if role == "catalyst":
                 return (
                     CatalystBrief(
@@ -367,10 +384,10 @@ def test_debate_orchestrator_passes_catalyst_to_forensic_and_shrinks_chair_conte
     orch = DebateOrchestrator(llm_client=CapturingLLM(), settings=Settings(_env_file=None))
     out = orch.run(quant, chunks, horizon_weeks=4)
 
-    # 1. Forensic received Catalyst's case directly to rebut
+    # 1. Triage scanned all 45 sources; Catalyst received lean pack (filing + 8 triaged news <= 30)
+    assert captured_prompts["triage"].count("[NEWS_") == 44
     assert "<catalyst_case_to_rebut>" in captured_prompts["forensic"]
     assert "cat_1" in captured_prompts["forensic"]
-    # 2. Analysts got <= 30 focused sources (out of 45)
     assert captured_prompts["catalyst"].count("<evidence ") <= 30
     # 3. Chair received ONLY pinned + cited sources (3 chunks), saving major tokens
     assert captured_prompts["chair"].count("<evidence ") == 3

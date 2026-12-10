@@ -167,7 +167,7 @@ export function ResearchVerdictPanel({
                 className="btn-ink inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-2 text-xs"
               >
                 <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Test News Event</span>
+                <span>Test a News Event</span>
               </button>
             </div>
           </div>
