@@ -17,7 +17,7 @@ from veritas.schemas.debate import (
     RedTeamRuling,
     RunTelemetry,
 )
-from veritas.schemas.evidence import EvidenceChunk, SecurityFlag
+from veritas.schemas.evidence import EvidenceChunk, SecurityFlag, ShockInput
 from veritas.schemas.market import QuantSnapshot
 
 PositionAction = Literal["ALLOCATE", "NO_TRADE"]
@@ -141,3 +141,23 @@ class DemoPortfolioSnapshot(BaseModel):
     runs: list[ResearchRunResult] = Field(default_factory=list)
     allocation: PaperAllocation
     simulation: SimulationResult | None = None
+
+
+class DemoShockCacheEntry(BaseModel):
+    """Single pre-seeded Market Shock simulation keyed under sim_news:."""
+
+    cache_key: str
+    ticker: str
+    start_date: date | None = None
+    as_of: date
+    horizon_weeks: int = 4
+    model_id: str
+    shock: ShockInput
+    diff: ShockDiffResult
+
+
+class DemoShockCacheSnapshot(BaseModel):
+    """Committed pre-computed Market Shock cache entries hydrated into TTLCache on startup."""
+
+    generated_at: datetime
+    entries: list[DemoShockCacheEntry] = Field(default_factory=list)

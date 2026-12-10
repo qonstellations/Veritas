@@ -34,6 +34,7 @@ from veritas.schemas.evidence import ShockInput
 from veritas.schemas.market import StockOverview, WatchlistInstrument
 from veritas.schemas.portfolio import (
     DemoPortfolioSnapshot,
+    DemoShockCacheSnapshot,
     PaperAllocation,
     ResearchRunResult,
     ShockDiffResult,
@@ -44,6 +45,7 @@ from veritas.security.sanitizer import sanitize_evidence_chunks
 _MAX_RUN_HISTORY = 100
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DEMO_SNAPSHOT_PATH = _REPO_ROOT / "data" / "demo_portfolio_snapshot.json"
+_DEFAULT_DEMO_SHOCK_CACHE_PATH = _REPO_ROOT / "data" / "demo_shock_cache.json"
 
 
 class HealthStatus(BaseModel):
@@ -78,11 +80,17 @@ class VeritasService:
         evidence_store: EvidenceStore | None = None,
         llm_client: LLMClient | None = None,
         demo_snapshot_path: Path | str | None = None,
+        demo_shock_cache_path: Path | str | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.cache = cache or TTLCache(self.settings.cache_db_path)
         self.demo_snapshot_path = (
             Path(demo_snapshot_path) if demo_snapshot_path else _DEFAULT_DEMO_SNAPSHOT_PATH
+        )
+        self.demo_shock_cache_path = (
+            Path(demo_shock_cache_path)
+            if demo_shock_cache_path
+            else _DEFAULT_DEMO_SHOCK_CACHE_PATH
         )
         if upstox_client is not None:
             self.upstox_client = upstox_client
@@ -109,6 +117,7 @@ class VeritasService:
         self._runs: OrderedDict[str, ResearchRunResult] = OrderedDict()
         self._key_locks: dict[str, threading.Lock] = {}
         self._demo_cache: DemoPortfolioSnapshot | None = None
+        self._demo_shocks_hydrated: bool = False
 
     def _get_orchestrator(self) -> DebateOrchestrator:
         if self._llm_client is None:
@@ -252,6 +261,7 @@ class VeritasService:
             effective_as_of = as_of or date.today()
             resolved_baseline_id = None
 
+        self.hydrate_demo_shock_cache()
         cache_key = self._shock_cache_key(
             target_ticker,
             start_date=start_date,
@@ -263,6 +273,34 @@ class VeritasService:
         )
         raw = self.cache.get(cache_key)
         return self._hydrate_cached_shock(raw, baseline_run_id=resolved_baseline_id)
+
+    def hydrate_demo_shock_cache(self) -> int:
+        """Load committed data/demo_shock_cache.json sim_news: entries into TTLCache once."""
+        with self._lock:
+            if self._demo_shocks_hydrated:
+                return 0
+            self._demo_shocks_hydrated = True
+
+        if not self.demo_shock_cache_path.is_file():
+            return 0
+        try:
+            raw_text = self.demo_shock_cache_path.read_text(encoding="utf-8")
+            snapshot = DemoShockCacheSnapshot.model_validate_json(raw_text)
+        except Exception:
+            return 0
+
+        loaded = 0
+        for entry in snapshot.entries:
+            if not entry.cache_key.startswith("sim_news:"):
+                continue
+            if self.cache.get(entry.cache_key) is None:
+                self.cache.set(
+                    entry.cache_key,
+                    entry.diff.model_dump(mode="json"),
+                    ttl_seconds=self.settings.research_cache_ttl_seconds,
+                )
+                loaded += 1
+        return loaded
 
     def get_cached_research(
         self,
@@ -322,6 +360,7 @@ class VeritasService:
 
         with self._lock:
             self._demo_cache = snapshot
+        self.hydrate_demo_shock_cache()
         return snapshot
 
     def health(self) -> HealthStatus:

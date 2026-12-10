@@ -441,3 +441,89 @@ def test_news_shock_simulation_caching_isolated_and_deterministic(tmp_path: Path
     cached_hist = service.get_cached_research("HDFCBANK", as_of=date(2026, 12, 8))
     assert cached_hist is not None
     assert cached_hist.sim_cache_hit is False
+
+
+def test_demo_shock_cache_hydration_from_data_snapshot(tmp_path: Path) -> None:
+    import json
+    import sys
+    from datetime import date
+
+    scripts_dir = Path(__file__).resolve().parents[1] / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    from seed_demo_shocks import seed_demo_shocks
+
+    # 1. Seed a fake demo portfolio snapshot + shock cache file into tmp_path
+    settings_a = _offline_settings(tmp_path / "seed")
+    llm_a = _build_scripted_llm()
+    svc_a = VeritasService(
+        settings=settings_a,
+        cache=TTLCache(settings_a.cache_db_path),
+        llm_client=llm_a,
+    )
+    baseline = svc_a.run_research("HDFCBANK", as_of=date(2026, 12, 8), horizon_weeks=4)
+
+    demo_portfolio_file = tmp_path / "demo_portfolio_snapshot.json"
+    demo_portfolio_file.write_text(
+        json.dumps(
+            {
+                "generated_at": "2026-12-08T12:00:00Z",
+                "as_of": "2026-12-08",
+                "start_date": "2026-11-08",
+                "horizon_weeks": 4,
+                "runs": [baseline.model_dump(mode="json")],
+                "allocation": baseline.portfolio_allocation.model_dump(mode="json"),
+                "simulation": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    svc_seed = VeritasService(
+        settings=settings_a,
+        cache=TTLCache(settings_a.cache_db_path),
+        llm_client=llm_a,
+        demo_snapshot_path=demo_portfolio_file,
+    )
+    demo_shock_file = tmp_path / "demo_shock_cache.json"
+    seeded = seed_demo_shocks(
+        tickers=["HDFCBANK"],
+        presets=["rate_hike", "fake_fraud_rumour", "prompt_injection"],
+        delay_seconds=0.0,
+        output_path=demo_shock_file,
+        service=svc_seed,
+    )
+    assert len(seeded.entries) == 3
+
+    # 2. Fresh service with EMPTY SQLite cache hydrates from demo_shock_file -> 0 LLM calls
+    settings_b = _offline_settings(tmp_path / "fresh")
+    llm_b = _build_scripted_llm()
+    llm_b_calls = 0
+
+    def fail_if_called(**kwargs):
+        nonlocal llm_b_calls
+        llm_b_calls += 1
+        raise AssertionError("LLM should not be invoked when demo_shock_cache.json hits!")
+
+    llm_b.complete_json = fail_if_called  # type: ignore[method-assign]
+
+    svc_fresh = VeritasService(
+        settings=settings_b,
+        cache=TTLCache(settings_b.cache_db_path),
+        llm_client=llm_b,
+        demo_snapshot_path=demo_portfolio_file,
+        demo_shock_cache_path=demo_shock_file,
+    )
+    client = TestClient(create_app(service=svc_fresh))
+    assert client.get("/api/demo/portfolio").status_code == 200
+
+    for preset in ("rate_hike", "fake_fraud_rumour", "prompt_injection"):
+        resp = client.post(
+            "/api/research/shock",
+            json={"baseline_run_id": baseline.run_id, "shock": {"preset": preset}},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["cache_hit"] is True
+        assert body["shocked"]["sim_cache_hit"] is True
+    assert llm_b_calls == 0
