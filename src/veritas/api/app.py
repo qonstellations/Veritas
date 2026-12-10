@@ -95,6 +95,36 @@ def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
     )
 
 
+def _upstream_overload_response(exc: LLMInvocationError, repo_url: str) -> JSONResponse | None:
+    """Return structured 503 payload when upstream AI server hits temporary 5xx/capacity limits."""
+    text = str(exc).lower()
+    markers = (
+        "503",
+        "502",
+        "504",
+        "unavailable",
+        "overloaded",
+        "capacity",
+        "connection error",
+        "resourceexhausted",
+        "resource_exhausted",
+    )
+    if not any(m in text for m in markers):
+        return None
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": "30"},
+        content={
+            "error_code": "AI_SERVICE_UNAVAILABLE",
+            "message": (
+                "The shared free-tier AI limit for this demo is currently reached or overloaded."
+            ),
+            "retry_after_seconds": 30,
+            "repo_url": repo_url,
+        },
+    )
+
+
 def create_app(
     service: VeritasService | None = None,
     *,
@@ -212,6 +242,9 @@ def create_app(
         except LLMConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except LLMInvocationError as exc:
+            overload = _upstream_overload_response(exc, veritas_service.settings.repo_url)
+            if overload is not None:
+                return overload
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @application.post("/api/shock/parse", response_model=ShockParseResult)
@@ -253,6 +286,9 @@ def create_app(
         except LLMConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except LLMInvocationError as exc:
+            overload = _upstream_overload_response(exc, veritas_service.settings.repo_url)
+            if overload is not None:
+                return overload
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @application.post("/api/portfolio/rebalance", response_model=PaperAllocation)
@@ -280,6 +316,9 @@ def create_app(
         except LLMConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except LLMInvocationError as exc:
+            overload = _upstream_overload_response(exc, veritas_service.settings.repo_url)
+            if overload is not None:
+                return overload
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @application.post("/api/simulation/run", response_model=SimulationResult)

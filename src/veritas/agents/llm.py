@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 import logging
+import random
 import re
 import time
 from collections import deque
@@ -340,7 +341,7 @@ class OpenAILLMClient:
         client: Any | None = None,
         timeout: float = 45.0,
         max_retries: int = 2,
-        base_backoff_seconds: float = 0.5,
+        base_backoff_seconds: float | None = None,
         sleep_fn: Callable[[float], None] | None = None,
         clock_fn: Callable[[], float] | None = None,
     ) -> None:
@@ -348,7 +349,7 @@ class OpenAILLMClient:
             raise LLMConfigurationError("timeout must be positive.")
         if max_retries < 0:
             raise LLMConfigurationError("max_retries must be >= 0.")
-        if base_backoff_seconds < 0:
+        if base_backoff_seconds is not None and base_backoff_seconds < 0:
             raise LLMConfigurationError("base_backoff_seconds must be >= 0.")
 
         self._settings = settings or get_settings()
@@ -374,7 +375,10 @@ class OpenAILLMClient:
 
         self._timeout = float(timeout)
         self._max_retries = max_retries
-        self._base_backoff_seconds = float(base_backoff_seconds)
+        self._explicit_backoff = base_backoff_seconds is not None
+        self._base_backoff_seconds = (
+            float(base_backoff_seconds) if base_backoff_seconds is not None else 1.5
+        )
         self._sleep_fn = sleep_fn
         self._clock_fn = clock_fn
 
@@ -446,26 +450,54 @@ class OpenAILLMClient:
             return None
         return self._api_key_secret.get_secret_value()
 
-    def _call_with_retry(self, fn: Callable[[], Any], *, model: str) -> Any:
+    def _backoff_delay(self, attempt: int) -> float:
+        if self._explicit_backoff:
+            return self._base_backoff_seconds * (2**attempt)
+        base = 1.5 if attempt == 0 else (3.5 if attempt == 1 else 1.5 * (2**attempt))
+        return round(base + random.uniform(0.05, 0.35), 2)
+
+    def _call_with_retry(
+        self,
+        fn: Callable[[str], Any],
+        *,
+        model: str,
+        fallback_model: str | None = None,
+    ) -> Any:
         secret = self._secret_value()
         for attempt in range(self._max_retries + 1):
+            use_fallback = (
+                fallback_model is not None
+                and fallback_model != model
+                and self._max_retries >= 1
+                and attempt == self._max_retries
+            )
+            active_model = fallback_model if use_fallback and fallback_model else model
             try:
-                return fn()
+                return fn(active_model)
             except Exception as exc:
+                sanitized_exc, _ = _sanitize_error_text(str(exc), secret)
+                status_code = getattr(exc, "status_code", None)
                 if _is_retryable_error(exc) and attempt < self._max_retries:
-                    delay = self._base_backoff_seconds * (2**attempt)
+                    delay = self._backoff_delay(attempt)
                     logger.warning(
-                        "LLM transient failure mode=%s model=%s attempt=%d/%d; backing off %.2fs",
+                        "LLM transient failure mode=%s model=%s status=%s attempt=%d/%d; "
+                        "backing off %.2fs: %s (%s)",
                         self._api_mode,
-                        model,
+                        active_model,
+                        status_code if status_code is not None else "n/a",
                         attempt + 1,
                         self._max_retries + 1,
                         delay,
+                        type(exc).__name__,
+                        sanitized_exc[:180],
                     )
                     self._sleep(delay)
                     continue
 
-                sanitized, had_secret = _sanitize_error_text(str(exc), secret)
+                sanitized = sanitized_exc
+                had_secret = (
+                    secret is not None and secret in str(exc) and "[REDACTED]" in sanitized_exc
+                )
                 quota_code = _classify_quota_error(exc)
                 if quota_code == "QUOTA_EXHAUSTED_DAILY":
                     raise LLMQuotaExceededError(
@@ -516,6 +548,7 @@ class OpenAILLMClient:
         messages: list[dict[str, str]],
         temperature: float,
     ) -> tuple[str, str, int, int]:
+        fallback_model = self._settings.resolved_fallback_model()
         if self._api_mode == "responses":
             response_input: str | list[dict[str, str]]
             if len(messages) == 1:
@@ -523,30 +556,34 @@ class OpenAILLMClient:
             else:
                 response_input = messages
 
-            def _call_responses() -> Any:
+            def _call_responses(target_model: str) -> Any:
                 return self._client.responses.create(
-                    model=model,
+                    model=target_model,
                     instructions=instructions,
                     input=response_input,
                     text={"format": {"type": "json_object"}},
                     temperature=temperature,
                 )
 
-            raw_resp = self._call_with_retry(_call_responses, model=model)
+            raw_resp = self._call_with_retry(
+                _call_responses, model=model, fallback_model=fallback_model
+            )
             return self._unpack_responses_api(raw_resp, model)
 
         chat_messages = [{"role": "system", "content": instructions}, *messages]
 
-        def _call_chat() -> Any:
+        def _call_chat(target_model: str) -> Any:
             return self._client.chat.completions.create(
-                model=model,
+                model=target_model,
                 messages=chat_messages,
                 response_format={"type": "json_object"},
                 temperature=temperature,
                 n=1,
             )
 
-        raw_chat = self._call_with_retry(_call_chat, model=model)
+        raw_chat = self._call_with_retry(
+            _call_chat, model=model, fallback_model=fallback_model
+        )
         return self._unpack_completion(raw_chat, model)
 
     @staticmethod

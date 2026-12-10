@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Check } from 'lucide-react'
 import type { StockOverview } from '../types/veritas'
 import { cleanTicker, formatINR, formatMarketCapCr } from '../utils/displayFormatters'
 
@@ -7,13 +8,37 @@ interface AnalysisProgressCardProps {
   overview: StockOverview | null
 }
 
-const STAGES: { minPct: number; label: string }[] = [
-  { minPct: 0, label: '1. Gathering market prices & official filings' },
-  { minPct: 22, label: '2. Building the case to buy' },
-  { minPct: 45, label: '3. Checking risks & valuation' },
-  { minPct: 68, label: '4. Fact-checking every source & filtering rumours' },
-  { minPct: 86, label: '5. Writing your final verdict' },
+const STAGES: { minPct: number; shortLabel: string; heading: string }[] = [
+  { minPct: 0, shortLabel: 'Data', heading: 'Gathering market prices and official filings...' },
+  { minPct: 22, shortLabel: 'Case to Buy', heading: 'Building the case to buy...' },
+  { minPct: 45, shortLabel: 'Risks', heading: 'Checking risks and valuation...' },
+  {
+    minPct: 68,
+    shortLabel: 'Fact-Check',
+    heading: 'Fact-checking every source and filtering rumours...',
+  },
+  { minPct: 86, shortLabel: 'Verdict', heading: 'Writing your final verdict...' },
 ]
+
+function capToShortSentences(raw: string, maxChars = 175): string[] {
+  const sentences = raw
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 24)
+  const kept: string[] = []
+  for (const s of sentences) {
+    if (s.length <= maxChars) {
+      kept.push(s)
+    }
+    if (kept.length >= 2) break
+  }
+  if (kept.length > 0) return kept
+  if (sentences.length > 0 && sentences[0].length > maxChars) {
+    const sliced = sentences[0].slice(0, maxChars).replace(/\s+\S*$/, '').trim()
+    return sliced ? [`${sliced}.`] : []
+  }
+  return []
+}
 
 function buildDynamicFacts(companyName: string, overview: StockOverview | null): string[] {
   if (!overview) {
@@ -33,25 +58,19 @@ function buildDynamicFacts(companyName: string, overview: StockOverview | null):
   if (overview.last_price !== null) {
     const moveText =
       overview.day_change !== null && overview.day_change_pct !== null
-        ? `, changing ${overview.day_change >= 0 ? '+' : ''}${formatINR(overview.day_change)} (${overview.day_change_pct >= 0 ? '+' : ''}${overview.day_change_pct.toFixed(2)}%) today`
+        ? `, moving ${overview.day_change >= 0 ? '+' : ''}${formatINR(overview.day_change)} (${overview.day_change_pct >= 0 ? '+' : ''}${overview.day_change_pct.toFixed(2)}%) today`
         : ''
     facts.push(`Latest share price sits at ${formatINR(overview.last_price)}${moveText}.`)
   }
 
   if (overview.pe_ratio !== null) {
     facts.push(
-      `At ${overview.pe_ratio.toFixed(1)}x P/E, investors currently pay ${formatINR(overview.pe_ratio, 1)} for every ₹1 of annual company profit.`,
+      `At ${overview.pe_ratio.toFixed(1)}x P/E, investors pay ${formatINR(overview.pe_ratio, 1)} for every ₹1 of yearly profit.`,
     )
   }
 
   if (overview.company_description) {
-    const sentences = overview.company_description
-      .split(/(?<=[.!?])\s+/)
-      .map((s) => s.trim())
-      .filter((s) => s.length > 25 && s.length < 210)
-    for (const sentence of sentences.slice(0, 2)) {
-      facts.push(sentence)
-    }
+    facts.push(...capToShortSentences(overview.company_description))
   }
 
   return facts.length > 0
@@ -75,7 +94,6 @@ export function AnalysisProgressCard({
       setElapsedSec(Math.floor((Date.now() - startMs) / 1000))
       setProgress((prev) => {
         if (prev >= 99) return 99
-        // Continuous forward glide: steady climb early, gentle crawl 88 -> 99 so bar never looks frozen
         const step =
           prev < 30 ? 4.2 : prev < 60 ? 3.0 : prev < 85 ? 1.6 : prev < 94 ? 0.7 : 0.25
         return Math.min(99, Number((prev + step).toFixed(2)))
@@ -93,14 +111,12 @@ export function AnalysisProgressCard({
     return () => window.clearInterval(factTimer)
   }, [facts])
 
-  let activeStage = STAGES[0].label
-  if (progress >= 95) {
-    activeStage = 'Finalizing verified thesis & citations…'
-  } else {
-    for (const s of STAGES) {
-      if (progress >= s.minPct) activeStage = s.label
-    }
+  let activeIdx = 0
+  for (let i = 0; i < STAGES.length; i += 1) {
+    if (progress >= STAGES[i].minPct) activeIdx = i
   }
+  const activeStage = STAGES[activeIdx]
+  const currentFactIdx = factIdx % facts.length
 
   return (
     <section className="surface-card p-6" aria-live="polite" aria-label="Research progress">
@@ -109,7 +125,9 @@ export function AnalysisProgressCard({
           <div className="text-xs font-medium text-[var(--text-muted)]">
             Analyzing {companyName}
           </div>
-          <h3 className="mt-1 text-base font-medium text-[var(--text-primary)]">{activeStage}</h3>
+          <h3 className="mt-1 text-base font-medium text-[var(--text-primary)]">
+            {activeStage.heading}
+          </h3>
         </div>
         <div className="flex items-center gap-2.5">
           <span className="font-mono-num text-xs text-[var(--text-muted)]">{elapsedSec}s</span>
@@ -119,39 +137,80 @@ export function AnalysisProgressCard({
         </div>
       </div>
 
-      {/* Thicker Flowing Forward Progress Bar */}
-      <div className="progress-flow-track mt-3.5 h-3.5 w-full">
+      {/* Sleek Flat Progress Bar */}
+      <div className="progress-sleek-track mt-4 h-2 w-full">
         <div
-          className="progress-flow-fill h-full rounded-full transition-[width] duration-300 ease-linear"
+          className="progress-sleek-fill h-full rounded-full transition-[width] duration-500 ease-out"
           style={{ width: `${progress}%` }}
         />
       </div>
 
-      {/* Stage Milestones Strip */}
-      <div className="mt-3 grid grid-cols-5 gap-1.5 text-[11px] text-[var(--text-muted)]">
+      {/* 5 Milestone Tags */}
+      <div className="mt-3 grid grid-cols-5 gap-2">
         {STAGES.map((stage, idx) => {
-          const done = progress >= (STAGES[idx + 1]?.minPct ?? 95)
-          const active = activeStage === stage.label
+          const isCompleted = idx < activeIdx
+          const isActive = idx === activeIdx
           return (
             <div
-              key={stage.label}
-              className={`truncate ${
-                done || active ? 'font-medium text-[var(--text-primary)]' : 'opacity-65'
+              key={stage.shortLabel}
+              className={`flex items-center gap-1.5 text-xs whitespace-nowrap ${
+                isActive
+                  ? 'font-medium text-[var(--text-primary)]'
+                  : isCompleted
+                    ? 'text-[var(--text-muted)]'
+                    : 'text-[var(--text-muted)] opacity-45'
               }`}
             >
-              {stage.label.replace(/^\d+\.\s*/, '')}
+              {isCompleted ? (
+                <Check
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--state-pos)]"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    isActive ? 'bg-[var(--text-primary)]' : 'bg-[var(--text-muted)]'
+                  }`}
+                />
+              )}
+              <span className={isActive ? 'inline' : 'hidden sm:inline'}>
+                {stage.shortLabel}
+              </span>
             </div>
           )
         })}
       </div>
 
-      {/* While You Wait — Quick Company Facts */}
+      {/* Quick Context */}
       <div className="mt-5 subtle-card p-4">
-        <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-          While you wait — Quick Company Facts
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+            Quick Context
+          </span>
+          {facts.length > 1 && (
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1" aria-hidden="true">
+                {facts.map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={`h-1.5 w-1.5 rounded-full transition-opacity ${
+                      idx === currentFactIdx
+                        ? 'bg-[var(--text-primary)]'
+                        : 'bg-[var(--text-muted)] opacity-35'
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="font-mono-num text-[11px] text-[var(--text-muted)]">
+                {currentFactIdx + 1} / {facts.length}
+              </span>
+            </div>
+          )}
         </div>
         <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-primary)]">
-          {facts[factIdx % facts.length]}
+          {facts[currentFactIdx]}
         </p>
       </div>
     </section>

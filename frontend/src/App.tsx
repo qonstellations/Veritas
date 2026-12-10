@@ -21,6 +21,7 @@ import { ResearchVerdictPanel } from './components/ResearchVerdictPanel'
 import { ShockModal } from './components/ShockModal'
 import { StockOverviewCard } from './components/StockOverviewCard'
 import { StockSearchBar } from './components/StockSearchBar'
+import { Waves } from './components/Waves'
 import type {
   HealthStatus,
   PaperAllocation,
@@ -102,6 +103,9 @@ export function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [quotaError, setQuotaError] = useState<QuotaErrorPayload | null>(null)
   const [retryAction, setRetryAction] = useState<(() => void) | null>(null)
+  const [analysisQuotaError, setAnalysisQuotaError] = useState<QuotaErrorPayload | null>(null)
+  const [analysisError, setAnalysisError] = useState<string | null>(null)
+  const [analysisFailedTicker, setAnalysisFailedTicker] = useState<string | null>(null)
 
   const [shockOpen, setShockOpen] = useState(false)
   const [shockLoading, setShockLoading] = useState(false)
@@ -199,8 +203,21 @@ export function App() {
       .then((ov) => {
         if (!cancelled) setOverview(ov)
       })
-      .catch(() => {
-        if (!cancelled) setOverview(null)
+      .catch((err) => {
+        if (!cancelled) {
+          setOverview(null)
+          if (err instanceof ApiQuotaError) {
+            setQuotaError(err.payload)
+            setRetryAction(() => () => {
+              setQuotaError(null)
+              setLoadingOverview(true)
+              getStockOverview(selectedTicker, endDate)
+                .then((ov) => setOverview(ov))
+                .catch(() => {})
+                .finally(() => setLoadingOverview(false))
+            })
+          }
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingOverview(false)
@@ -210,8 +227,17 @@ export function App() {
     }
   }, [route, selectedTicker, endDate])
 
+  const selectStock = (nextTicker: string) => {
+    if (cleanTicker(nextTicker) !== cleanTicker(selectedTicker)) {
+      setAnalysisQuotaError(null)
+      setAnalysisError(null)
+      setAnalysisFailedTicker(null)
+    }
+    setSelectedTicker(nextTicker)
+  }
+
   const handleSelectInstrument = (inst: WatchlistInstrument) => {
-    setSelectedTicker(inst.ticker)
+    selectStock(inst.ticker)
     setWatchlist((prev) => {
       if (prev.some((w) => cleanTicker(w.ticker) === cleanTicker(inst.ticker))) {
         return prev
@@ -224,6 +250,9 @@ export function App() {
     setLoadingRun(true)
     setErrorBanner(null)
     setQuotaError(null)
+    setAnalysisQuotaError(null)
+    setAnalysisError(null)
+    setAnalysisFailedTicker(null)
     setRetryAction(null)
     setShockDiff(null)
     setShockError(null)
@@ -239,11 +268,17 @@ export function App() {
       setAllocation(result.portfolio_allocation)
       setIsDemoAllocation(false)
     } catch (err) {
+      setAnalysisFailedTicker(tickerToRun)
       if (err instanceof ApiQuotaError) {
-        setQuotaError(err.payload)
+        setAnalysisQuotaError(err.payload)
         setRetryAction(() => () => handleRunResearch(tickerToRun))
       } else {
-        setErrorBanner(err instanceof Error ? err.message : 'Analysis failed')
+        setAnalysisError(
+          err instanceof Error
+            ? err.message
+            : 'Could not complete the live stock check. Please try again.',
+        )
+        setRetryAction(() => () => handleRunResearch(tickerToRun))
       }
     } finally {
       setLoadingRun(false)
@@ -342,11 +377,47 @@ export function App() {
   const activeCompanyName =
     overview?.company_name ?? selectedInstrument?.company_name ?? cleanTicker(selectedTicker)
 
+  const isLight = theme === 'light'
+
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="relative min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Continuous full-viewport interactive WebGL2 Waves background */}
+      <div className="pointer-events-none fixed inset-0 z-0">
+        <Waves
+          backgroundColor="transparent"
+          lightMode={isLight}
+          lineColor={isLight ? '#A8A29E' : '#2E2E2E'}
+          accentColor={isLight ? '#1C1917' : '#E4F222'}
+          opacity={
+            route === 'landing'
+              ? isLight
+                ? 0.24
+                : 0.42
+              : isLight
+                ? 0.14
+                : 0.22
+          }
+          lineStyle="solid"
+          spacing={16}
+          lineWidth={1}
+          rotation={90}
+          amplitude={22}
+          scale={1.45}
+          twist={0.65}
+          speed={0.45}
+          mouseInteraction={true}
+          mouseRadius={165}
+          mouseStrength={0.65}
+          bounce={0.35}
+          clickRipple={true}
+          intro={true}
+          fade={0.32}
+        />
+      </div>
+
       {/* Top Bar */}
       <header className="sticky top-0 z-30 hairline-b bg-[var(--bg-canvas)]">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3 sm:px-8">
           <div className="flex items-center gap-6">
             <button
               type="button"
@@ -469,18 +540,22 @@ export function App() {
       </header>
 
       {route === 'landing' ? (
-        <LandingPage
-          onLaunchDashboard={() => {
-            setDashTab('research')
-            navigate('dashboard')
-          }}
-          onOpenPortfolio={() => {
-            setDashTab('portfolio')
-            navigate('dashboard')
-          }}
-        />
+        <div className="relative z-10">
+          <LandingPage
+            theme={theme}
+            repoUrl={health?.repo_url}
+            onLaunchDashboard={() => {
+              setDashTab('research')
+              navigate('dashboard')
+            }}
+            onOpenPortfolio={() => {
+              setDashTab('portfolio')
+              navigate('dashboard')
+            }}
+          />
+        </div>
       ) : (
-        <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
+        <main className="relative z-10 mx-auto max-w-6xl space-y-6 px-6 py-8 sm:px-8">
           {/* Mobile Tab Bar */}
           <div className="flex gap-1.5 overflow-x-auto sm:hidden">
             {(
@@ -533,6 +608,7 @@ export function App() {
                 setQuotaError(null)
                 setDashTab('portfolio')
               }}
+              onDismiss={() => setQuotaError(null)}
             />
           )}
 
@@ -577,7 +653,7 @@ export function App() {
                     <button
                       key={inst.ticker}
                       type="button"
-                      onClick={() => setSelectedTicker(inst.ticker)}
+                      onClick={() => selectStock(inst.ticker)}
                       className={`chip px-3 py-1 text-xs transition-colors ${
                         selectedTicker === inst.ticker
                           ? 'bg-[var(--ink-btn-bg)] text-[var(--ink-btn-text)]'
@@ -630,6 +706,7 @@ export function App() {
               {/* Instant Persistent Stock Overview Card (Visible before, during, and after) */}
               <StockOverviewCard
                 overview={overview}
+                quantSnapshot={activeRun?.quant_snapshot ?? null}
                 loading={loadingOverview}
                 fallbackInstrument={selectedInstrument}
                 asOfDate={endDate}
@@ -640,8 +717,90 @@ export function App() {
                 <AnalysisProgressCard companyName={activeCompanyName} overview={overview} />
               )}
 
+              {/* Persistent Demo-Limit Notice directly beneath Stock Overview on 503/429 */}
+              {!loadingRun &&
+                analysisQuotaError &&
+                cleanTicker(analysisFailedTicker ?? selectedTicker) ===
+                  cleanTicker(selectedTicker) && (
+                  <QuotaNoticeCard
+                    payload={analysisQuotaError}
+                    onRetry={() => handleRunResearch(selectedTicker)}
+                    onBrowseDemo={() => {
+                      setAnalysisQuotaError(null)
+                      setAnalysisFailedTicker(null)
+                      setDashTab('portfolio')
+                    }}
+                    onDismiss={() => {
+                      setAnalysisQuotaError(null)
+                      setAnalysisFailedTicker(null)
+                    }}
+                  />
+                )}
+
+              {/* Persistent Non-Quota Analysis Error directly beneath Stock Overview */}
+              {!loadingRun &&
+                !analysisQuotaError &&
+                analysisError &&
+                cleanTicker(analysisFailedTicker ?? selectedTicker) ===
+                  cleanTicker(selectedTicker) && (
+                  <section className="surface-card p-6" role="alert">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="max-w-2xl space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <AlertCircle
+                            className="h-4 w-4 shrink-0 text-[var(--state-neg)]"
+                            strokeWidth={1.75}
+                          />
+                          <h3 className="text-base font-medium text-[var(--text-primary)]">
+                            Could not finish live analysis for {activeCompanyName}
+                          </h3>
+                        </div>
+                        <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+                          {analysisError}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleRunResearch(selectedTicker)}
+                          className="btn-cta px-3.5 py-2 text-xs"
+                        >
+                          Try Again
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAnalysisError(null)
+                            setAnalysisFailedTicker(null)
+                            setDashTab('portfolio')
+                          }}
+                          className="btn-ink px-3.5 py-2 text-xs"
+                        >
+                          View Pre-Loaded Portfolio
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAnalysisError(null)
+                            setAnalysisFailedTicker(null)
+                          }}
+                          className="btn-ghost px-3 py-2 text-xs"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+                )}
+
               {/* Decision + Probability Hero Verdict & Debate */}
-              {!loadingRun && activeRun && (
+              {!loadingRun &&
+                !(
+                  (analysisQuotaError || analysisError) &&
+                  cleanTicker(analysisFailedTicker ?? selectedTicker) ===
+                    cleanTicker(selectedTicker)
+                ) &&
+                activeRun && (
                 <ResearchVerdictPanel
                   run={activeRun}
                   companyName={activeCompanyName}
@@ -664,7 +823,13 @@ export function App() {
               )}
 
               {/* Starter Overview Preview (only before first run for this stock) */}
-              {!loadingRun && !activeRun && (
+              {!loadingRun &&
+                !(
+                  (analysisQuotaError || analysisError) &&
+                  cleanTicker(analysisFailedTicker ?? selectedTicker) ===
+                    cleanTicker(selectedTicker)
+                ) &&
+                !activeRun && (
                 <section className="surface-card p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2 hairline-b pb-3">
                     <div>
@@ -794,8 +959,16 @@ export function App() {
                               >
                                 {formatVsNifty(alpha)}
                               </td>
-                              <td className="px-4 py-3">
-                                <span className="chip px-2 py-0.5 text-xs font-medium">
+                              <td className="whitespace-nowrap px-4 py-3">
+                                <span
+                                  className={`chip px-2 py-0.5 text-xs font-medium ${
+                                    run.chair.direction === 'OUTPERFORM'
+                                      ? 'text-[var(--state-pos)]'
+                                      : run.chair.direction === 'NEUTRAL'
+                                        ? 'text-[var(--text-muted)]'
+                                        : 'text-[var(--state-neg)]'
+                                  }`}
+                                >
                                   {formatDirectionShort(run.chair.direction)}
                                 </span>
                               </td>

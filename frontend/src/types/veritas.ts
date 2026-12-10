@@ -285,7 +285,11 @@ export interface PortfolioCustomization {
 }
 
 export interface QuotaErrorPayload {
-  error_code: 'RATE_LIMIT_MINUTE' | 'QUOTA_EXHAUSTED_DAILY'
+  error_code:
+    | 'RATE_LIMIT_MINUTE'
+    | 'QUOTA_EXHAUSTED_DAILY'
+    | 'AI_SERVICE_UNAVAILABLE'
+    | 'UPSTREAM_UNAVAILABLE'
   message: string
   retry_after_seconds: number
   repo_url: string

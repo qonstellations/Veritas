@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     llm_analyst_model: str | None = Field(default=None, alias="LLM_ANALYST_MODEL")
     llm_chair_model: str | None = Field(default=None, alias="LLM_CHAIR_MODEL")
     chair_model: str | None = Field(default=None, alias="CHAIR_MODEL")
+    llm_fallback_model: str | None = Field(default=None, alias="LLM_FALLBACK_MODEL")
     groq_analyst_model: str | None = Field(default=None, alias="GROQ_ANALYST_MODEL")
     groq_chair_model: str | None = Field(default=None, alias="GROQ_CHAIR_MODEL")
 
@@ -105,6 +106,10 @@ class Settings(BaseSettings):
             or _clean_opt(self.groq_chair_model)
             or _clean_opt(self.llm_model)
         )
+
+    def resolved_fallback_model(self) -> str | None:
+        """Return optional fallback model to try on final retry attempt."""
+        return _clean_opt(self.llm_fallback_model)
 
     def missing_llm_env_vars(self) -> list[str]:
         """List required modular LLM environment variables that are missing."""

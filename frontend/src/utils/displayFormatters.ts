@@ -138,7 +138,7 @@ export function formatDirectionShort(direction: ForecastDirection): string {
     case 'OUTPERFORM':
       return 'Buy'
     case 'UNDERPERFORM':
-      return 'Trim'
+      return 'Skip'
     case 'NEUTRAL':
       return 'Wait'
     case 'NO_TRADE':
@@ -303,7 +303,7 @@ export function humanizeProse(
     .replace(/\bSTRUCK_FROM_RECORD\b|\bSTRUCK FROM RECORD\b/g, 'Ignored')
     .replace(/\bNO_TRADE\b/g, 'Skip')
     .replace(/\bOUTPERFORM\b/g, 'Buy')
-    .replace(/\bUNDERPERFORM\b/g, 'Trim')
+    .replace(/\bUNDERPERFORM\b/g, 'Skip')
     .replace(/\bNEUTRAL\b/g, 'Wait')
     .replace(/\bALLOCATE\b/g, 'Buy')
     .replace(/\btier_1_verified\b/gi, 'Official Filing')
@@ -313,4 +313,56 @@ export function humanizeProse(
     .replace(/\bunverified_rumour\b/gi, 'unverified rumour')
 
   return normalizeRupeeAmountsInText(text)
+}
+
+export function formatPortfolioRationale(
+  rawRationale: string,
+  action: PositionAction,
+  weight: number,
+  maxSingleCapPct = 20,
+): string {
+  const cleaned = rawRationale.trim()
+  if (action === 'ALLOCATE') {
+    const convMatch = /(\d+)%\s*conviction/i.exec(cleaned)
+    const capMatch = /(\d+)%\s*single-stock/i.exec(cleaned)
+    const convStr = convMatch ? `${convMatch[1]}% ` : ''
+    const capPct = capMatch ? capMatch[1] : String(Math.round(maxSingleCapPct))
+    const weightPct = (weight * 100).toFixed(1)
+    const hasDrawdownDamper = /drawdown\s+damper/i.test(cleaned)
+    const ddSuffix = hasDrawdownDamper ? ' (halved due to recent market drop)' : ''
+    return `Strong ${convStr}odds; sized to ${weightPct}% based on price swings and your ${capPct}% safety cap${ddSuffix}.`
+  }
+
+  const lowConvMatch = /Conviction\s+(\d+)%\s+is below minimum trade threshold\s*\((\d+)%\)/i.exec(
+    cleaned,
+  )
+  if (lowConvMatch) {
+    return `Odds (${lowConvMatch[1]}%) are below your ${lowConvMatch[2]}% minimum — skipped for safety.`
+  }
+
+  if (/circuit breaker|drawdown/i.test(cleaned)) {
+    return 'Paused for safety — losses reached your drop safety limit.'
+  }
+
+  if (/tier_1_verified|unverified|rumour|security flag/i.test(cleaned)) {
+    return 'Skipped for safety — needs verified filings or trusted news before risking practice money.'
+  }
+
+  if (/citation|struck/i.test(cleaned)) {
+    return 'Skipped for safety — supporting claims did not pass the source fact-check.'
+  }
+
+  if (/Chair direction is\s+NEUTRAL/i.test(cleaned)) {
+    return 'Wait verdict — odds are too close to Nifty 50 to buy right now.'
+  }
+
+  if (/Chair direction is\s+(?:UNDERPERFORM|NO_TRADE)/i.test(cleaned)) {
+    return 'Skipped for safety — odds favor staying in cash over the next 4 weeks.'
+  }
+
+  if (!cleaned) {
+    return 'Skipped for safety — kept in cash.'
+  }
+
+  return humanizeProse(cleaned)
 }

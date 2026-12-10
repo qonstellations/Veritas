@@ -719,10 +719,12 @@ class MarketDataService:
             snap_fund = self._snapshot_fundamentals(instrument, effective_as_of)
             pe_ratio = snap_fund.pe_ratio
 
-        # Live yfinance fallback if non-watchlist stock or Upstox unavailable
-        if (
-            self.settings.enable_live_network
-            and (last_price is None or company_description is None)
+        # Live yfinance fallback if non-watchlist stock or Upstox missed any overview metrics
+        if self.settings.enable_live_network and (
+            last_price is None
+            or pe_ratio is None
+            or market_cap_inr_cr is None
+            or company_description is None
         ):
             try:
                 import yfinance as yf

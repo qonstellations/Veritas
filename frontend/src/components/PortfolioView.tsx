@@ -12,6 +12,7 @@ import {
   formatDateDDMMYYYY,
   formatDateRangeDDMMYYYY,
   formatINRWhole,
+  formatPortfolioRationale,
   formatPositionAction,
   getCompanyName,
   humanizeProse,
@@ -500,25 +501,27 @@ export function PortfolioView({
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="hairline-b bg-[var(--bg-subtle)] text-xs text-[var(--text-muted)]">
-                    <th className="px-3 py-2 font-medium">Company</th>
-                    <th className="px-3 py-2 font-medium">Sector</th>
-                    <th className="px-3 py-2 font-medium">Decision</th>
-                    <th className="px-3 py-2 text-right font-medium">Share</th>
-                    <th className="px-3 py-2 text-right font-medium">Practice Amount</th>
-                    <th className="px-3 py-2 font-medium">Why</th>
+                    <th className="px-4 py-2.5 font-medium">Company</th>
+                    <th className="px-4 py-2.5 font-medium">Sector</th>
+                    <th className="px-4 py-2.5 font-medium">Decision</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Share</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Practice Amount</th>
+                    <th className="px-4 py-2.5 font-medium">Why</th>
                   </tr>
                 </thead>
                 <tbody>
                   {allocation.positions.map((pos) => (
                     <tr key={pos.ticker} className="hairline-b">
-                      <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">
+                      <td className="whitespace-nowrap px-4 py-3 font-medium text-[var(--text-primary)]">
                         <span>{getCompanyName(pos.ticker, watchlist)}</span>
                         <span className="ml-1.5 font-mono-num text-xs font-normal text-[var(--text-muted)]">
                           {cleanTicker(pos.ticker)}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">{pos.sector}</td>
-                      <td className="px-3 py-2.5">
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-[var(--text-muted)]">
+                        {pos.sector}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
                         <span
                           className={`chip px-2 py-0.5 text-[11px] font-medium ${
                             pos.action === 'ALLOCATE'
@@ -529,30 +532,39 @@ export function PortfolioView({
                           {formatPositionAction(pos.action)}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono-num text-[var(--text-primary)]">
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-mono-num text-[var(--text-primary)]">
                         {(pos.weight * 100).toFixed(1)}%
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono-num text-[var(--text-primary)]">
+                      <td className="whitespace-nowrap px-4 py-3 text-right font-mono-num text-[var(--text-primary)]">
                         {formatINRWhole(pos.allocation_inr)}
                       </td>
-                      <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">
-                        {humanizeProse(pos.rationale)}
+                      <td className="min-w-[260px] px-4 py-3 text-xs leading-relaxed text-[var(--text-muted)]">
+                        {formatPortfolioRationale(
+                          pos.rationale,
+                          pos.action,
+                          pos.weight,
+                          maxSinglePct,
+                        )}
                       </td>
                     </tr>
                   ))}
                   <tr className="bg-[var(--bg-subtle)]">
-                    <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">
+                    <td className="whitespace-nowrap px-4 py-3 font-medium text-[var(--text-primary)]">
                       Cash Reserve
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">Cash</td>
-                    <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">Hold</td>
-                    <td className="px-3 py-2.5 text-right font-mono-num text-[var(--text-primary)]">
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-[var(--text-muted)]">
+                      Cash
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-[var(--text-muted)]">
+                      Hold
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono-num text-[var(--text-primary)]">
                       {(allocation.cash_weight * 100).toFixed(1)}%
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono-num text-[var(--text-primary)]">
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-mono-num text-[var(--text-primary)]">
                       {formatINRWhole(allocation.cash_inr)}
                     </td>
-                    <td className="px-3 py-2.5 text-xs text-[var(--text-muted)]">
+                    <td className="px-4 py-3 text-xs text-[var(--text-muted)]">
                       Kept uninvested for safety
                     </td>
                   </tr>

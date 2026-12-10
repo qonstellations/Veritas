@@ -767,3 +767,39 @@ def test_fake_llm_client_fixtures_callables_and_repair_queue() -> None:
             user_prompt="User",
             response_model=ForensicBrief,
         )
+
+
+def test_default_widened_backoff_and_fallback_model_on_final_retry() -> None:
+    """Default backoff uses ~1.5s/3.5s+jitter and switches to LLM_FALLBACK_MODEL on final retry."""
+    sleep_calls: list[float] = []
+    srv_err_1 = _make_status_error(openai.InternalServerError, 503, "Service unavailable")
+    srv_err_2 = _make_status_error(openai.InternalServerError, 503, "Service unavailable")
+    success = _make_completion(
+        json.dumps({"summary": "Fallback recovered", "claims": []}),
+        model="gemini-2.5-flash-lite",
+    )
+
+    stub = _StubOpenAIClient([srv_err_1, srv_err_2, success])
+    llm = GroqLLMClient(
+        settings=_modular_settings(LLM_FALLBACK_MODEL="gemini-2.5-flash-lite"),
+        client=stub,
+        max_retries=2,
+        sleep_fn=sleep_calls.append,
+    )
+
+    parsed, resp = llm.complete_json(
+        role="forensic",
+        system_prompt="Return JSON.",
+        user_prompt="Analyze.",
+        response_model=ForensicBrief,
+    )
+    assert parsed.summary == "Fallback recovered"
+    assert resp.model == "gemini-2.5-flash-lite"
+    assert len(sleep_calls) == 2
+    assert 1.5 <= sleep_calls[0] <= 2.0
+    assert 3.5 <= sleep_calls[1] <= 4.0
+    assert [c["model"] for c in stub.completions.calls] == [
+        "custom-analyst-model",
+        "custom-analyst-model",
+        "gemini-2.5-flash-lite",
+    ]

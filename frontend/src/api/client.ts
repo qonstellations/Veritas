@@ -34,27 +34,54 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`
+    let errBody: Record<string, unknown> | null = null
     try {
-      const errBody = await response.json()
-      if (
-        response.status === 429 &&
-        errBody &&
-        (errBody.error_code === 'RATE_LIMIT_MINUTE' ||
-          errBody.error_code === 'QUOTA_EXHAUSTED_DAILY')
-      ) {
-        throw new ApiQuotaError(errBody as QuotaErrorPayload)
+      const parsed = await response.json()
+      if (parsed && typeof parsed === 'object') {
+        errBody = parsed as Record<string, unknown>
       }
-      if (errBody?.error?.message) {
-        message = errBody.error.message
-      } else if (errBody?.detail) {
-        message = typeof errBody.detail === 'string' ? errBody.detail : JSON.stringify(errBody.detail)
-      }
-    } catch (innerErr) {
-      if (innerErr instanceof ApiQuotaError) {
-        throw innerErr
-      }
-      // Ignore non-JSON error body
+    } catch {
+      // Proxy timeout / non-JSON error body handled below
     }
+
+    const code = errBody?.error_code
+    if (
+      (response.status === 429 || response.status === 503) &&
+      (code === 'RATE_LIMIT_MINUTE' ||
+        code === 'QUOTA_EXHAUSTED_DAILY' ||
+        code === 'AI_SERVICE_UNAVAILABLE' ||
+        code === 'UPSTREAM_UNAVAILABLE')
+    ) {
+      throw new ApiQuotaError(errBody as unknown as QuotaErrorPayload)
+    }
+
+    const nestedErr = errBody?.error as Record<string, unknown> | undefined
+    if (typeof nestedErr?.message === 'string') {
+      message = nestedErr.message
+    } else if (typeof errBody?.detail === 'string') {
+      message = errBody.detail
+    } else if (errBody?.detail) {
+      message = JSON.stringify(errBody.detail)
+    }
+
+    const isMissingConfig = /not configured|missing/i.test(message)
+    if (
+      !isMissingConfig &&
+      (response.status === 429 ||
+        response.status === 503 ||
+        (response.status === 502 &&
+          /(503|service unavailable|overloaded|capacity|quota|free limit|rate limit)/i.test(
+            message,
+          )))
+    ) {
+      throw new ApiQuotaError({
+        error_code: response.status === 429 ? 'RATE_LIMIT_MINUTE' : 'AI_SERVICE_UNAVAILABLE',
+        message,
+        retry_after_seconds: 30,
+        repo_url: 'https://github.com/qonstellations/Veritas',
+      })
+    }
+
     throw new Error(message)
   }
 

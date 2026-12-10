@@ -191,6 +191,32 @@ def test_structured_429_rate_limit_minute_and_daily_quota_responses(tmp_path: Pa
     assert body_day["repo_url"] == "https://github.com/qonstellations/Veritas"
     assert "quota" in body_day["message"].lower()
 
+    # 3. Upstream 503 overload during portfolio & research -> structured AI_SERVICE_UNAVAILABLE 503
+    req_503 = httpx.Request("POST", "https://api.example.com/v1/chat/completions")
+    resp_503 = httpx.Response(503, request=req_503)
+    srv_exc = openai.InternalServerError(
+        "Error code: 503",
+        response=resp_503,
+        body={"error": {"message": "Service unavailable"}},
+    )
+    srv_client = _build_failing_client(srv_exc)
+    res_503 = srv_client.post(
+        "/api/portfolio/rebalance",
+        json={"tickers": ["HDFCBANK"], "as_of": "2026-12-08"},
+    )
+    assert res_503.status_code == 503
+    body_503 = res_503.json()
+    assert body_503["error_code"] == "AI_SERVICE_UNAVAILABLE"
+    assert body_503["retry_after_seconds"] == 30
+    assert body_503["repo_url"] == "https://github.com/qonstellations/Veritas"
+
+    res_run_503 = srv_client.post(
+        "/api/research/run",
+        json={"ticker": "HDFCBANK", "as_of": "2026-12-08"},
+    )
+    assert res_run_503.status_code == 503
+    assert res_run_503.json()["error_code"] == "AI_SERVICE_UNAVAILABLE"
+
 
 def test_research_caching_and_demo_portfolio_seeder_hydrates_runs(tmp_path: Path) -> None:
     settings = _offline_settings(tmp_path)
