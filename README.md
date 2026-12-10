@@ -1,4 +1,4 @@
-# VERITAS
+# [VERITAS](https://veritas-ergz.onrender.com)
 
 **Autonomous, fact-checked Indian equity research for everyday investors — practice money only.**
 
@@ -12,7 +12,6 @@
 | Research Terminal Hero | Calibrated Verdict & Debate |
 | :---: | :---: |
 | ![VERITAS Landing Page Hero Showcase](docs/screenshots/hero.png) | ![VERITAS Stock Verdict & Source Traceability](docs/screenshots/verdict.png) |
-
 ---
 
 ## The Problem & Mission
